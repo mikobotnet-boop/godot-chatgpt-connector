@@ -1,5 +1,4 @@
-/** Registro de llamadas. No guarda contenido completo de escenas ni secretos. */
+/** Registro de llamadas. Nunca registra argumentos, contenido de escenas ni secretos. */
 export function audit(event) {
-  const line = JSON.stringify({ at: new Date().toISOString(), ...event });
-  console.log(line);
+  console.log(JSON.stringify({ at: new Date().toISOString(), ...event }));
 }

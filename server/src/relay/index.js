@@ -1,49 +1,84 @@
-import { WebSocketServer } from 'ws';
+import { randomUUID } from 'node:crypto';
+import { WebSocket, WebSocketServer } from 'ws';
+import { safeEqual } from '../security/crypto.js';
+import { ToolError } from '../security/errors.js';
+
+const MAX_PAYLOAD = 256 * 1024;
 
 /**
  * Relay entre el servidor MCP y el plugin de Godot.
- * El plugin inicia la conexión (saliente), así que no hay puertos que abrir en su equipo.
+ * El plugin inicia la conexión (saliente). Solo se admite una sesión a la vez.
  */
 export function createRelay({ token }) {
-  const wss = new WebSocketServer({ noServer: true });
+  const wss = new WebSocketServer({ noServer: true, maxPayload: MAX_PAYLOAD });
   let pluginSocket = null;
   const pending = new Map();
 
+  function rejectAll(reason) {
+    for (const [id, entry] of pending) {
+      clearTimeout(entry.timer);
+      entry.reject(new ToolError(reason, 503));
+      pending.delete(id);
+    }
+  }
+
   wss.on('connection', (ws) => {
+    if (pluginSocket) {
+      ws.close(4009, 'ya existe una sesión activa');
+      return;
+    }
     pluginSocket = ws;
+
     ws.on('message', (data) => {
-      const msg = JSON.parse(data.toString());
-      const resolve = pending.get(msg.id);
-      if (resolve) {
-        pending.delete(msg.id);
-        resolve(msg);
+      let msg;
+      try {
+        msg = JSON.parse(data.toString());
+      } catch {
+        return;
       }
+      if (!msg || typeof msg.id !== 'string') return;
+      const entry = pending.get(msg.id);
+      if (!entry) return;
+      pending.delete(msg.id);
+      clearTimeout(entry.timer);
+      entry.resolve(msg);
     });
-    ws.on('close', () => { pluginSocket = null; });
+
+    ws.on('close', () => {
+      if (pluginSocket === ws) pluginSocket = null;
+      rejectAll('Godot se desconectó');
+    });
   });
 
   return {
+    /** Valida token, rechaza orígenes de navegador y rechaza una segunda sesión. */
     handleUpgrade(req, socket, head) {
-      const auth = req.headers.authorization ?? '';
-      if (auth !== `Bearer ${token}`) {
-        socket.write('HTTP/1.1 401 Unauthorized\r\n\r\n');
+      const reject = (line) => {
+        socket.write(`HTTP/1.1 ${line}\r\nConnection: close\r\n\r\n`);
         socket.destroy();
-        return;
-      }
+      };
+      if (req.headers.origin) return reject('403 Forbidden');
+
+      const header = req.headers.authorization ?? '';
+      const presented = header.startsWith('Bearer ') ? header.slice(7) : '';
+      if (!safeEqual(presented, token)) return reject('401 Unauthorized');
+      if (pluginSocket) return reject('409 Conflict');
+
       wss.handleUpgrade(req, socket, head, (ws) => wss.emit('connection', ws, req));
     },
 
-    /** Envía un comando al plugin y espera la respuesta. */
-    send(tool, args, timeoutMs = 10000) {
-      if (!pluginSocket) return Promise.reject(new Error('Godot no está conectado'));
-      const id = crypto.randomUUID();
+    send(tool, args, { approvalRequired = false, timeoutMs = 10_000 } = {}) {
+      if (!pluginSocket || pluginSocket.readyState !== WebSocket.OPEN) {
+        return Promise.reject(new ToolError('Godot no está conectado', 503));
+      }
+      const id = randomUUID();
       return new Promise((resolve, reject) => {
         const timer = setTimeout(() => {
           pending.delete(id);
-          reject(new Error('tiempo de espera agotado'));
+          reject(new ToolError('tiempo de espera agotado', 504));
         }, timeoutMs);
-        pending.set(id, (msg) => { clearTimeout(timer); resolve(msg); });
-        pluginSocket.send(JSON.stringify({ id, tool, args }));
+        pending.set(id, { resolve, reject, timer });
+        pluginSocket.send(JSON.stringify({ id, tool, args, approval_required: approvalRequired }));
       });
     },
 

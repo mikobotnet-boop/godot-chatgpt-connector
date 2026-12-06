@@ -1,6 +1,6 @@
 @tool
 extends RefCounted
-## Información del proyecto. Lee project.godot del disco y valores del editor en vivo.
+## Información del proyecto. No expone rutas absolutas ni configuración sensible.
 
 static func handle(tool_name: String, args: Dictionary) -> Dictionary:
 	match tool_name:

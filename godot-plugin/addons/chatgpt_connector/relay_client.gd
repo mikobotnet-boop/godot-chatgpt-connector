@@ -1,62 +1,116 @@
 @tool
 extends Node
-## Cliente WebSocket saliente hacia el relay. Reconecta con espera creciente.
+## Cliente WebSocket saliente. Exige wss:// (ws:// solo en desarrollo explícito) y token por entorno.
 
 signal command_received(command: Dictionary)
 signal status_changed(connected: bool)
 
 const RECONNECT_MIN := 1.0
 const RECONNECT_MAX := 30.0
+const MAX_MESSAGE_BYTES := 256 * 1024
+const MIN_TOKEN_LENGTH := 32
+const ENV_URL := "CHATGPT_CONNECTOR_URL"
+const ENV_TOKEN := "CHATGPT_CONNECTOR_TOKEN"
+const ENV_ALLOW_INSECURE := "CHATGPT_CONNECTOR_ALLOW_INSECURE"
 
-var relay_url: String = ""   # TODO: leer de configuración del plugin o variable de entorno
-var session_token: String = ""
-
-var _peer := WebSocketPeer.new()
+var relay_url := ""
+var _token := ""  # Nunca se imprime ni se guarda en el proyecto.
+var _enabled := false
+var _peer: WebSocketPeer = null
 var _connected := false
-var _wait := RECONNECT_MIN
-var _timer := 0.0
+var _retry_timer := 0.0
+var _retry_delay := RECONNECT_MIN
+
+
+func configure_from_environment() -> bool:
+	relay_url = OS.get_environment(ENV_URL).strip_edges()
+	_token = OS.get_environment(ENV_TOKEN).strip_edges()
+	if _token.length() < MIN_TOKEN_LENGTH:
+		push_error("chatgpt_connector: token ausente o demasiado corto.")
+		return false
+	if not is_secure_url(relay_url):
+		push_error("chatgpt_connector: la URL debe ser wss:// (ws:// solo con CHATGPT_CONNECTOR_ALLOW_INSECURE=true en localhost).")
+		return false
+	return true
+
+
+static func is_secure_url(url: String) -> bool:
+	if url.begins_with("wss://"):
+		return true
+	var local := url.begins_with("ws://127.0.0.1") or url.begins_with("ws://localhost")
+	return local and OS.get_environment(ENV_ALLOW_INSECURE) == "true"
+
+
+func start() -> void:
+	_enabled = true
+	_retry_timer = 0.0
+
+
+func stop() -> void:
+	_enabled = false
+	if _peer != null:
+		_peer.close(1000, "stop")
+	_peer = null
+	if _connected:
+		_connected = false
+		status_changed.emit(false)
 
 
 func _process(delta: float) -> void:
-	if relay_url.is_empty():
+	if not _enabled:
 		return
+	if _peer == null:
+		_retry_timer -= delta
+		if _retry_timer <= 0.0:
+			_open()
+		return
+
 	_peer.poll()
 	match _peer.get_ready_state():
 		WebSocketPeer.STATE_OPEN:
 			if not _connected:
 				_connected = true
-				_wait = RECONNECT_MIN
+				_retry_delay = RECONNECT_MIN
 				status_changed.emit(true)
 			while _peer.get_available_packet_count() > 0:
-				_handle_packet(_peer.get_packet().get_string_from_utf8())
+				var packet := _peer.get_packet()
+				if packet.size() > MAX_MESSAGE_BYTES:
+					push_warning("chatgpt_connector: mensaje demasiado grande descartado.")
+					continue
+				_handle_text(packet.get_string_from_utf8())
 		WebSocketPeer.STATE_CLOSED:
-			if _connected:
-				_connected = false
-				status_changed.emit(false)
-			_timer -= delta
-			if _timer <= 0.0:
-				_connect()
-				_timer = _wait
-				_wait = min(_wait * 2.0, RECONNECT_MAX)
+			_on_closed()
 
 
 func send_result(request_id: String, ok: bool, payload: Dictionary) -> void:
-	if not _connected:
+	if not _connected or _peer == null:
 		return
-	var msg := {"id": request_id, "ok": ok, "payload": payload}
-	_peer.send_text(JSON.stringify(msg))
+	var text := JSON.stringify({"id": request_id, "ok": ok, "payload": payload})
+	if text.length() > MAX_MESSAGE_BYTES:
+		text = JSON.stringify({"id": request_id, "ok": false, "payload": {"error": "respuesta demasiado grande"}})
+	_peer.send_text(text)
 
 
-func _connect() -> void:
+func _open() -> void:
 	_peer = WebSocketPeer.new()
-	var headers := PackedStringArray(["Authorization: Bearer " + session_token])
-	_peer.handshake_headers = headers
-	_peer.connect_to_url(relay_url)
+	_peer.handshake_headers = PackedStringArray(["Authorization: Bearer " + _token])
+	_peer.inbound_buffer_size = MAX_MESSAGE_BYTES
+	if _peer.connect_to_url(relay_url) != OK:
+		_on_closed()
 
 
-func _handle_packet(text: String) -> void:
-	var parsed = JSON.parse_string(text)
+func _on_closed() -> void:
+	if _connected:
+		_connected = false
+		status_changed.emit(false)
+	_peer = null
+	_retry_timer = _retry_delay
+	_retry_delay = min(_retry_delay * 2.0, RECONNECT_MAX)
+
+
+func _handle_text(text: String) -> void:
+	var parsed: Variant = JSON.parse_string(text)
 	if typeof(parsed) != TYPE_DICTIONARY:
-		push_warning("chatgpt_connector: mensaje relay no válido")
+		push_warning("chatgpt_connector: mensaje no válido descartado.")
 		return
 	command_received.emit(parsed)
