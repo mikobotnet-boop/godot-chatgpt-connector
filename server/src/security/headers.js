@@ -1,4 +1,4 @@
-/** Cabeceras defensivas y rechazo de peticiones desde navegadores (Origin). */
+/** Cabeceras defensivas. Los documentos OAuth del SDK gestionan CORS por separado. */
 export function securityHeaders(req, res, next) {
   res.set({
     'X-Content-Type-Options': 'nosniff',
@@ -6,7 +6,8 @@ export function securityHeaders(req, res, next) {
     'Referrer-Policy': 'no-referrer',
     'Cache-Control': 'no-store',
   });
-  if (req.headers.origin) {
+  const isMetadata = req.path.startsWith('/.well-known/oauth-');
+  if (req.headers.origin && !isMetadata) {
     return res.status(403).json({ error: 'origen no permitido' });
   }
   next();

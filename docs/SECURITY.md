@@ -1,54 +1,47 @@
 # Seguridad
 
-## Estado
+## Identidad y autorización
 
-Versión 0.2.0. Se corrigieron los 12 hallazgos de la revisión inicial. Quedan los puntos
-pendientes marcados abajo; **no exponer el servidor públicamente hasta cerrarlos.**
+- WorkOS AuthKit autentica la identidad upstream.
+- Solo se autoriza la cuenta verificada `miko.bot.net@gmail.com`.
+- La comprobación se ejecuta al regresar de WorkOS y nuevamente al validar cada token MCP.
+- El servidor actúa como Authorization Server OAuth para los clientes MCP: registro dinámico limitado, Authorization Code, PKCE S256 obligatorio y tokens firmados con audiencia exacta `APP_BASE_URL/mcp`.
+- Los clientes son públicos: no se emiten ni se aceptan secretos de cliente.
+- Los códigos de autorización son de un solo uso y caducan a los dos minutos. Los access tokens caducan a los treinta minutos.
+- No se emiten refresh tokens. Para renovar, el cliente debe repetir la autorización.
+- Los estados OAuth y códigos de autorización se mantienen en memoria. En Render se debe mantener una sola instancia hasta incorporar un almacén compartido y persistente.
 
-## Hallazgos y correcciones
+## WorkOS
 
-| # | Sev. | Hallazgo | Corrección | Dónde |
-|---|---|---|---|---|
-| 1 | Crítico | `/mcp` sin autenticación | Bearer obligatorio con comparación en tiempo constante. El servidor no arranca sin `MCP_TOKEN` válido | `auth/index.js`, `config.js` |
-| 2 | Alto | Permisos solo en el plugin | El servidor carga `permissions.json` y falla si el registro no coincide. Denegación por defecto | `security/permissions.js`, `mcp/tools/index.js` |
-| 3 | Alto | Escritura sin aprobación | Toda escritura pide aprobación en el dock; sin respuesta en 60 s o si se pierde la conexión se rechaza; el servidor espera 70 s | `command_router.gd`, `connector_dock.gd` |
-| 4 | Alto | Inyección de prompts | Las escrituras no se ejecutan sin una persona en el editor. Ver riesgo residual | `command_router.gd` |
-| 5 | Medio | Lectura de archivos sensibles | Bloqueo de `.env`, claves, tokens, credenciales, `.git`, `.godot` y `export_presets.cfg` en ambos lados | `path_guard.gd`, `security/paths.js` |
-| 6 | Medio | Rutas con `..` sin validar en el plugin | Validación de segmentos en el plugin y en el servidor | `path_guard.gd`, `security/paths.js` |
-| 7 | Medio | Conexión sin cifrar | Solo `wss://`. `ws://` únicamente en localhost con `CHATGPT_CONNECTOR_ALLOW_INSECURE=true` | `relay_client.gd` |
-| 8 | Medio | Token dentro del proyecto | El token se lee de variables de entorno del sistema | `relay_client.gd`, `plugin.gd` |
-| 9 | Bajo | Comparación de token no constante | `crypto.timingSafeEqual` sobre hashes SHA-256 | `security/crypto.js` |
-| 10 | Bajo | Segunda conexión reemplaza a la primera | Se rechaza con 409 mientras haya una sesión activa | `relay/index.js` |
-| 11 | Bajo | Sin límites ni cabeceras | Rate limit por IP, `express.json` con límite de 32 KB, cabeceras defensivas, sin `x-powered-by`, sin versión en `/health`, rechazo de `Origin`, escucha solo en 127.0.0.1 | `index.js`, `security/*` |
-| 12 | Bajo | Dependencias con rangos `^` | Versiones exactas; `express` 4.22.2 y `ws` 8.23.0. **Pendiente: `npm install` y `npm audit`** | `package.json` |
+Configura en WorkOS la Redirect URI exacta:
 
-## Riesgo residual
+`https://TU-SERVICIO.onrender.com/oauth/callback`
 
-- **Inyección de prompts (4):** el contenido de escenas y scripts puede intentar convencer a la IA
-  de pedir escrituras. La defensa es la aprobación humana. Revisa siempre lo que se pide antes de aprobar.
-- **Rate limit detrás de túnel:** todas las peticiones llegan desde 127.0.0.1, así que el límite es global.
-- **Bloqueo por nombre de archivo:** `secrets_*.gd` también se bloquea. Es intencional, aunque puede
-  impedir leer archivos legítimos.
-- **Token de sesión estático:** `MCP_TOKEN` y `RELAY_TOKEN` son secretos compartidos. Rótalos si se filtran.
+El dominio AuthKit `sleek-creek-23-staging.authkit.app` debe pertenecer al mismo entorno que `WORKOS_CLIENT_ID`. El SDK oficial genera el flujo AuthKit con `provider=authkit`; la API key permanece exclusivamente en el servidor.
 
-## Pendiente antes de exponer públicamente
+## MCP
 
-1. Implementar OAuth para ChatGPT/Claude (o complementar `MCP_TOKEN`).
-2. Ejecutar `npm audit` y resolver lo encontrado.
-3. Probar el dock de aprobación dentro del editor Godot 4.8 beta.
-4. Confirmar la API de docks en beta5.
+- Transporte oficial `@modelcontextprotocol/server`, Streamable HTTP y JSON-RPC.
+- Protected Resource Metadata (RFC 9728) y Authorization Server Metadata (RFC 8414).
+- La audiencia del token debe coincidir exactamente con `APP_BASE_URL/mcp`.
+- Las herramientas no declaradas se deniegan.
+- Las herramientas de escritura siguen requiriendo aprobación explícita en Godot.
+- Se exige además el scope `godot:write` para las escrituras y `godot:read` para las lecturas.
 
-## Tokens
+## Relay y ejecución
 
-- `RELAY_TOKEN`: autentica al plugin. Mínimo 32 caracteres.
-- `MCP_TOKEN`: autentica a ChatGPT/Claude en `/mcp`. Mínimo 32 caracteres.
-- `GITHUB_TOKEN`: fine-grained, solo el repositorio objetivo, solo pull requests.
-- Ninguno debe aparecer en el repositorio ni en `project.godot`.
+- El plugin Godot conserva su token independiente `RELAY_TOKEN`.
+- El WebSocket saliente exige token Bearer y rechaza conexiones de navegador.
+- Las rutas sensibles y la validación de argumentos existentes se conservan.
+- Los registros no incluyen argumentos completos, contenido de escenas ni secretos.
+- Render debe ejecutar una sola instancia mientras el relay y el estado OAuth sean locales a memoria.
 
-## Auditoría
+## Secretos de Render
 
-Cada llamada registra herramienta, acceso, resultado y motivo de denegación. Nunca registra argumentos ni contenido de escenas.
+Configura `WORKOS_API_KEY`, `OAUTH_SIGNING_SECRET` y `RELAY_TOKEN` como secretos en Render. Nunca los guardes en GitHub, en el proyecto Godot ni en conversaciones.
 
-## Reportar problemas
+Genera secretos con:
 
-Abre un issue privado o contacta al mantenedor antes de hacer público un fallo de seguridad.
+```sh
+node -e "console.log(require('node:crypto').randomBytes(48).toString('base64url'))"
+```
