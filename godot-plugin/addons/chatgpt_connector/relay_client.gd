@@ -117,9 +117,8 @@ func _open() -> void:
 
 
 func _on_closed() -> void:
-	if _connected:
-		_connected = false
-		status_changed.emit(false)
+	_connected = false
+	status_changed.emit(false)
 	_peer = null
 	if not _enabled:
 		return
