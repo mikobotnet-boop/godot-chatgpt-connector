@@ -228,7 +228,14 @@ export function createOAuthService({ config, workosClient, refreshTokenStore } =
     })[char]);
     const scopes = entry.scopes.map(escapeHtml).join(', ');
     const html = `<!doctype html><html lang="es"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Autorizar conector Godot</title><body><main><h1>Autorizar acceso</h1><p>La cuenta autenticada es <strong>${escapeHtml(entry.email)}</strong>.</p><p>Cliente: <strong>${escapeHtml(entry.clientName)}</strong></p><p>Dirección de retorno: <code>${escapeHtml(entry.redirectUri)}</code></p><p>Permisos solicitados: <strong>${scopes}</strong></p><p>Las operaciones de escritura seguirán requiriendo aprobación dentro de Godot.</p><form method="post" action="/oauth/consent"><input type="hidden" name="consent" value="${escapeHtml(id)}"><button name="decision" value="approve" type="submit">Autorizar</button> <button name="decision" value="deny" type="submit">Denegar</button></form></main></body></html>`;
-    return res.set('Content-Security-Policy', "default-src 'none'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'")
+    // El formulario se publica en este servidor, pero el POST termina con un
+    // 302 hacia el redirect_uri registrado del cliente. Autorizar solo el origen
+    // de ese redirect_uri en form-action permite completar ese retorno sin abrir
+    // la política a destinos no registrados.
+    const redirectOrigin = new URL(entry.redirectUri).origin;
+    const contentSecurityPolicy = `default-src 'none'; form-action 'self' ${redirectOrigin}; base-uri 'none'; frame-ancestors 'none'`;
+    return res.set('Content-Security-Policy', contentSecurityPolicy)
+      .set('Referrer-Policy', 'same-origin')
       .set('Cache-Control', 'no-store').type('html').send(html);
   }
 
