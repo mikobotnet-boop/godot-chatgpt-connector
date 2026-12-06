@@ -47,6 +47,7 @@ export function createOAuthService({ config, workosClient } = {}) {
   });
   const pendingAuthorizations = new Map();
   const authorizationCodes = new Map();
+  const pendingConsents = new Map();
 
   function createClientId(metadata) {
     const payload = b64url(JSON.stringify({
@@ -132,6 +133,7 @@ export function createOAuthService({ config, workosClient } = {}) {
       return sendOAuthError(res, 400, 'invalid_scope', 'Scopes no admitidos.');
     }
     if (pendingAuthorizations.size > 5000) cleanExpired(pendingAuthorizations);
+    cleanExpired(pendingConsents);
     const upstreamState = randomBytes(32).toString('base64url');
     const codeVerifier = randomBytes(32).toString('base64url');
     const codeChallenge = createHash('sha256').update(codeVerifier).digest('base64url');
@@ -165,8 +167,8 @@ export function createOAuthService({ config, workosClient } = {}) {
     if (!pending || pending.expiresAt <= Date.now()) {
       return res.status(400).send('Autorización expirada o inválida.');
     }
-    pendingAuthorizations.delete(state);
     if (typeof code !== 'string' || !code) {
+      pendingAuthorizations.delete(state);
       return res.status(400).send('WorkOS no devolvió un código de autorización.');
     }
     try {
@@ -183,25 +185,63 @@ export function createOAuthService({ config, workosClient } = {}) {
         if (pending.clientState !== undefined) target.searchParams.set('state', pending.clientState);
         return res.redirect(302, target.toString());
       }
-      cleanExpired(authorizationCodes);
-      const localCode = randomBytes(32).toString('base64url');
-      authorizationCodes.set(localCode, {
-        expiresAt: Date.now() + AUTH_CODE_TTL_MS,
-        clientId: pending.clientId,
-        redirectUri: pending.redirectUri,
-        resource: pending.resource,
-        scopes: pending.scopes,
-        codeChallenge: pending.codeChallenge,
+      cleanExpired(pendingConsents);
+      const consentId = randomBytes(32).toString('base64url');
+      pendingConsents.set(consentId, {
+        ...pending,
+        expiresAt: Date.now() + 5 * 60 * 1000,
         subject: result.user.id,
         email,
+        clientName: readClientId(pending.clientId)?.client_name ?? 'MCP client',
       });
-      const target = new URL(pending.redirectUri);
-      target.searchParams.set('code', localCode);
-      if (pending.clientState !== undefined) target.searchParams.set('state', pending.clientState);
-      return res.set('Cache-Control', 'no-store').redirect(302, target.toString());
+      return res.set('Cache-Control', 'no-store').redirect(302, `/oauth/consent?consent=${encodeURIComponent(consentId)}`);
     } catch {
       return res.status(502).send('No se pudo completar la autenticación con WorkOS.');
     }
+  }
+
+  function consentPage(req, res) {
+    cleanExpired(pendingConsents);
+    const id = req.query?.consent;
+    const entry = typeof id === 'string' ? pendingConsents.get(id) : null;
+    if (!entry) return res.status(400).send('La solicitud de autorización expiró.');
+    const escapeHtml = (value) => String(value).replace(/[&<>"']/g, (char) => ({
+      '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
+    })[char]);
+    const scopes = entry.scopes.map(escapeHtml).join(', ');
+    const html = `<!doctype html><html lang="es"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Autorizar conector Godot</title><body><main><h1>Autorizar acceso</h1><p>La cuenta autenticada es <strong>${escapeHtml(entry.email)}</strong>.</p><p>Cliente: <strong>${escapeHtml(entry.clientName)}</strong></p><p>Dirección de retorno: <code>${escapeHtml(entry.redirectUri)}</code></p><p>Permisos solicitados: <strong>${scopes}</strong></p><p>Las operaciones de escritura seguirán requiriendo aprobación dentro de Godot.</p><form method="post" action="/oauth/consent"><input type="hidden" name="consent" value="${escapeHtml(id)}"><button name="decision" value="approve" type="submit">Autorizar</button> <button name="decision" value="deny" type="submit">Denegar</button></form></main></body></html>`;
+    return res.set('Content-Security-Policy', "default-src 'none'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'")
+      .set('Cache-Control', 'no-store').type('html').send(html);
+  }
+
+  function consent(req, res) {
+    cleanExpired(pendingConsents);
+    const id = req.body?.consent;
+    const entry = typeof id === 'string' ? pendingConsents.get(id) : null;
+    if (!entry || entry.expiresAt <= Date.now()) return res.status(400).send('La solicitud de autorización expiró.');
+    pendingConsents.delete(id);
+    const target = new URL(entry.redirectUri);
+    if (req.body?.decision !== 'approve') {
+      target.searchParams.set('error', 'access_denied');
+      target.searchParams.set('error_description', 'El usuario denegó la autorización.');
+      if (entry.clientState !== undefined) target.searchParams.set('state', entry.clientState);
+      return res.set('Cache-Control', 'no-store').redirect(302, target.toString());
+    }
+    cleanExpired(authorizationCodes);
+    const localCode = randomBytes(32).toString('base64url');
+    authorizationCodes.set(localCode, {
+      expiresAt: Date.now() + AUTH_CODE_TTL_MS,
+      clientId: entry.clientId,
+      redirectUri: entry.redirectUri,
+      resource: entry.resource,
+      scopes: entry.scopes,
+      codeChallenge: entry.codeChallenge,
+      subject: entry.subject,
+      email: entry.email,
+    });
+    target.searchParams.set('code', localCode);
+    if (entry.clientState !== undefined) target.searchParams.set('state', entry.clientState);
+    return res.set('Cache-Control', 'no-store').redirect(302, target.toString());
   }
 
   function signAccessToken(payload) {
@@ -250,7 +290,6 @@ export function createOAuthService({ config, workosClient } = {}) {
     }
     const entry = authorizationCodes.get(body.code);
     if (!entry) return sendOAuthError(res, 400, 'invalid_grant', 'Código inválido, expirado o ya utilizado.');
-    authorizationCodes.delete(body.code);
     const client = readClientId(body.client_id);
     if (!client || body.client_id !== entry.clientId || body.redirect_uri !== entry.redirectUri) {
       return sendOAuthError(res, 400, 'invalid_grant', 'Cliente o redirect_uri no coinciden.');
@@ -265,6 +304,7 @@ export function createOAuthService({ config, workosClient } = {}) {
     if (!safeEqual(calculated, entry.codeChallenge)) {
       return sendOAuthError(res, 400, 'invalid_grant', 'La comprobación PKCE ha fallado.');
     }
+    authorizationCodes.delete(body.code);
     const now = Math.floor(Date.now() / 1000);
     const accessToken = signAccessToken({
       iss: config.appBaseUrl,
@@ -285,5 +325,5 @@ export function createOAuthService({ config, workosClient } = {}) {
     });
   }
 
-  return { registerClient, authorize, callback, token, verifyAccessToken };
+  return { registerClient, authorize, callback, consentPage, consent, token, verifyAccessToken };
 }
