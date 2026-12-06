@@ -105,14 +105,14 @@ export function createOAuthService({ config, workosClient, refreshTokenStore } =
     if (!['web', 'native'].includes(applicationType)) {
       return sendOAuthError(res, 400, 'invalid_client_metadata', 'application_type debe ser web o native.');
     }
-    const clientId = createClientId({ redirect_uris: redirects, client_name: body.client_name, application_type: applicationType });
+    const grantTypes = body.grant_types ?? ['authorization_code'];\n    const clientId = createClientId({ redirect_uris: redirects, client_name: body.client_name, application_type: applicationType, grant_types: grantTypes });
     res.set('Cache-Control', 'no-store').status(201).json({
       client_id: clientId,
       client_id_issued_at: Math.floor(Date.now() / 1000),
       client_name: String(body.client_name ?? 'MCP client').slice(0, 100),
       application_type: applicationType,
       redirect_uris: redirects,
-      grant_types: body.grant_types ?? ['authorization_code', 'refresh_token'],
+      grant_types: grantTypes,
       response_types: ['code'],
       token_endpoint_auth_method: 'none',
     });
@@ -361,20 +361,24 @@ export function createOAuthService({ config, workosClient, refreshTokenStore } =
     if (!safeEqual(calculated, entry.codeChallenge)) return sendOAuthError(res, 400, 'invalid_grant', 'La comprobación PKCE ha fallado.');
     if (!refreshTokenStore) return sendOAuthError(res, 503, 'temporarily_unavailable', 'Almacenamiento persistente no disponible.');
     authorizationCodes.delete(body.code);
-    const refreshToken = randomBytes(48).toString('base64url');
-    try {
-      await refreshTokenStore.create({
-        tokenHash: hashRefreshToken(refreshToken), familyId: randomBytes(16).toString('hex'),
-        clientId: entry.clientId, subject: entry.subject, email: entry.email,
-        scopes: entry.scopes, resource: entry.resource,
-        expiresAt: new Date(Date.now() + REFRESH_TOKEN_TTL_MS),
-      });
-    } catch {
-      return sendOAuthError(res, 503, 'temporarily_unavailable', 'No se pudo crear la sesión persistente.');
+    let refreshToken;
+    if (client.grant_types.includes('refresh_token')) {
+      refreshToken = randomBytes(48).toString('base64url');
+      try {
+        await refreshTokenStore.create({
+          tokenHash: hashRefreshToken(refreshToken), familyId: randomBytes(16).toString('hex'),
+          clientId: entry.clientId, subject: entry.subject, email: entry.email,
+          scopes: entry.scopes, resource: entry.resource,
+          expiresAt: new Date(Date.now() + REFRESH_TOKEN_TTL_MS),
+        });
+      } catch {
+        return sendOAuthError(res, 503, 'temporarily_unavailable', 'No se pudo crear la sesión persistente.');
+      }
     }
     return res.set('Cache-Control', 'no-store').set('Pragma', 'no-cache').json({
       access_token: issueAccessToken(entry), token_type: 'Bearer',
-      expires_in: ACCESS_TOKEN_TTL_SECONDS, refresh_token: refreshToken,
+      expires_in: ACCESS_TOKEN_TTL_SECONDS,
+      ...(refreshToken ? { refresh_token: refreshToken } : {}),
       scope: entry.scopes.join(' '),
     });
   }
