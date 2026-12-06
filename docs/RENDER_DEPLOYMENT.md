@@ -8,7 +8,9 @@
 5. Comprueba que el `WORKOS_CLIENT_ID` de Render pertenece al entorno AuthKit `sleek-creek-23-staging.authkit.app`.
 6. Añade en Render la API key WorkOS como `WORKOS_API_KEY`. No la pongas en GitHub.
 7. `OAUTH_SIGNING_SECRET` y `RELAY_TOKEN` se generan automáticamente con el Blueprint. Si los configuras manualmente, usa secretos aleatorios distintos de al menos 32 bytes.
-8. Crea una base PostgreSQL administrada en Render y configura su Internal Database URL como `DATABASE_URL` en el Web Service. No uses una URL externa si ambos servicios están en Render.\n9. El almacenamiento PostgreSQL conserva hashes de refresh tokens y sus familias; los tokens originales nunca se guardan.\n10. El estado temporal del inicio de sesión WorkOS y la conexión del plugin siguen en memoria; mantén una sola instancia mientras ese estado no se migre.
+8. Crea una base PostgreSQL administrada en Render y configura su Internal Database URL como `DATABASE_URL` en el Web Service. No uses una URL externa si ambos servicios están en Render.
+9. El almacenamiento PostgreSQL conserva hashes de refresh tokens y sus familias; los tokens originales nunca se guardan.
+10. El estado temporal del inicio de sesión WorkOS y la conexión del plugin siguen en memoria; mantén una sola instancia mientras ese estado no se migre.
 9. El health check es `/health`. El endpoint MCP es `/mcp`.
 10. El callback de WorkOS es `APP_BASE_URL/oauth/callback`.
 
@@ -18,7 +20,8 @@
 |---|---:|---|
 | `APP_BASE_URL` | Sí | URL HTTPS pública del servicio |
 | `WORKOS_CLIENT_ID` | Sí | Client ID de AuthKit |
-| `WORKOS_API_KEY` | Sí | API key privada WorkOS |\n| `DATABASE_URL` | Sí | URL interna de PostgreSQL en Render para refresh tokens |
+| `WORKOS_API_KEY` | Sí | API key privada WorkOS |
+| `DATABASE_URL` | Sí | URL interna de PostgreSQL en Render para refresh tokens |
 | `OAUTH_SIGNING_SECRET` | Sí | Firma de tokens OAuth emitidos por el conector |
 | `RELAY_TOKEN` | Sí | Autenticación WebSocket del plugin Godot |
 | `HOST` | Sí | `0.0.0.0` |
