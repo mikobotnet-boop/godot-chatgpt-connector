@@ -63,7 +63,7 @@ export function createOAuthService({ config, workosClient } = {}) {
   function readClientId(clientId) {
     if (typeof clientId !== 'string' || clientId.length > 8192) return null;
     const [payload, signature, extra] = clientId.split('.');
-    if (!payload || !signature || extra !== undefined || !safeEqual(signature, hmac(payload, config.oauthSigningSecret))) return null;
+    if (!payload || !signature || extra !== undefined || !safeEqual(signature, hmac(payload, config.oauthSigningSecret, 'client-id'))) return null;
     try {
       const data = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8'));
       if (data.v !== 1 || !Array.isArray(data.redirect_uris) || !data.redirect_uris.length) return null;
@@ -271,7 +271,7 @@ export function createOAuthService({ config, workosClient } = {}) {
     if (parts.length !== 3) return null;
     const [header, body, signature] = parts;
     const input = `${header}.${body}`;
-    if (!safeEqual(signature, hmac(input, config.oauthSigningSecret))) return null;
+    if (!safeEqual(signature, hmac(input, config.oauthSigningSecret, 'access-token'))) return null;
     try {
       const head = JSON.parse(Buffer.from(header, 'base64url').toString('utf8'));
       const claims = JSON.parse(Buffer.from(body, 'base64url').toString('utf8'));
