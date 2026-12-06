@@ -23,5 +23,7 @@ jobs:
           node-version: '22.11.0'
       - run: npm install
         working-directory: server
+      - run: npm audit --omit=dev --audit-level=high
+        working-directory: server
       - run: npm test
         working-directory: server
