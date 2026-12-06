@@ -8,3 +8,28 @@ script = ExtResource("1")
 [node name="StatusLabel" type="Label" parent="."]
 layout_mode = 2
 text = "Desconectado"
+
+[node name="ApprovalBox" type="VBoxContainer" parent="."]
+visible = false
+layout_mode = 2
+
+[node name="Scroll" type="ScrollContainer" parent="ApprovalBox"]
+custom_minimum_size = Vector2(0, 160)
+layout_mode = 2
+horizontal_scroll_mode = 0
+
+[node name="ApprovalText" type="Label" parent="ApprovalBox/Scroll"]
+layout_mode = 2
+size_flags_horizontal = 3
+autowrap_mode = 3
+
+[node name="Buttons" type="HBoxContainer" parent="ApprovalBox"]
+layout_mode = 2
+
+[node name="Approve" type="Button" parent="ApprovalBox/Buttons"]
+layout_mode = 2
+text = "Aprobar"
+
+[node name="Deny" type="Button" parent="ApprovalBox/Buttons"]
+layout_mode = 2
+text = "Rechazar"

@@ -1,8 +1,7 @@
-# Pruebas de integración
+# Pruebas de integración (pendiente)
 
-Escenarios pendientes:
-
-1. El plugin se conecta con el token correcto.
-2. Un token incorrecto es rechazado con 401.
-3. `scene_get_tree` devuelve el árbol de la escena abierta.
-4. Una herramienta de escritura sin aprobación no se ejecuta.
+1. Plugin conecta con token correcto.
+2. Token incorrecto: 401.
+3. Segunda sesión del plugin: 409.
+4. `scene_get_tree` devuelve el árbol de la escena abierta.
+5. Escritura sin aprobación no se ejecuta.

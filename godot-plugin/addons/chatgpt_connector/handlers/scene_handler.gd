@@ -5,6 +5,8 @@ extends RefCounted
 static func handle(tool_name: String, args: Dictionary) -> Dictionary:
 	match tool_name:
 		"scene_get_tree":
+			if not args.is_empty():
+				return {"ok": false, "error": "no admite argumentos"}
 			return _get_tree()
 		_:
 			return {"ok": false, "error": "no implementado: " + tool_name}

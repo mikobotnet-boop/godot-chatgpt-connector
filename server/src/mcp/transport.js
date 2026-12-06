@@ -1,17 +1,22 @@
 import express from 'express';
-import { loadTools } from './tools/index.js';
+import { dispatchTool } from './dispatch.js';
 
 /**
- * Endpoint MCP con transporte streamable-http.
- * TODO: integrar el SDK oficial @modelcontextprotocol/sdk y OAuth antes de exponer públicamente.
+ * Endpoint MCP (streamable-http). Ya protegido por rate limit y Bearer en index.js.
+ * TODO: JSON-RPC completo con @modelcontextprotocol/sdk (initialize, tools/list, tools/call).
  */
-export function createMcpRouter({ relay }) {
+export function createMcpRouter({ relay, registry, permissions }) {
   const router = express.Router();
-  const tools = loadTools();
 
-  router.post('/', async (req, res) => {
-    // Placeholder: aquí va el manejo de JSON-RPC (initialize, tools/list, tools/call).
-    res.status(501).json({ error: 'MCP aún no implementado', toolsRegistered: tools.map((t) => t.name) });
+  router.post('/', async (req, res, next) => {
+    try {
+      const { name, arguments: args } = req.body ?? {};
+      if (typeof name !== 'string') return res.status(400).json({ error: 'name requerido' });
+      const result = await dispatchTool({ name, args, registry, permissions, relay });
+      res.json(result);
+    } catch (err) {
+      next(err);
+    }
   });
 
   return router;
