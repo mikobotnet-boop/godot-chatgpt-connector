@@ -84,3 +84,82 @@ test('registra intentos DCR aunque el cuerpo JSON no llegue a parsearse', () => 
   assert.equal(log.oauthError.code, 'invalid_json');
   assert.equal(log.redirectUriCount, 0);
 });
+
+
+import express from 'express';
+
+async function withDcrTestServer(run) {
+  const lines = [];
+  const app = express();
+  app.post(
+    '/oauth/register',
+    createDcrDiagnostics({ logger: line => lines.push(line) }),
+    express.json({ limit: '16kb', type: 'application/json' }),
+    (_req, res) => res.status(201).json({ client_id: 'test-client-id' }),
+  );
+  app.use((err, _req, res, _next) => {
+    if (err.type === 'entity.parse.failed') return res.status(400).json({ error: 'invalid_json' });
+    return res.status(500).json({ error: 'internal_error' });
+  });
+
+  const server = await new Promise(resolve => {
+    const instance = app.listen(0, '127.0.0.1', () => resolve(instance));
+  });
+
+  try {
+    const address = server.address();
+    await run(`http://127.0.0.1:${address.port}`, lines);
+  } finally {
+    await new Promise((resolve, reject) => {
+      server.close(error => error ? reject(error) : resolve());
+    });
+  }
+}
+
+test('HTTP real: registra el cuerpo JSON ya procesado por express.json()', async () => {
+  await withDcrTestServer(async (baseUrl, lines) => {
+    const response = await fetch(`${baseUrl}/oauth/register`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        client_name: 'Claude connector',
+        redirect_uris: ['https://claude.example/callback?private=value'],
+        grant_types: ['authorization_code'],
+        response_types: ['code'],
+      }),
+    });
+
+    assert.equal(response.status, 201);
+    await response.json();
+    assert.equal(lines.length, 1);
+
+    const log = JSON.parse(lines[0]);
+    assert.equal(log.redirectUriCount, 1);
+    assert.equal(log.redirectUris[0].hostname, 'claude.example');
+    assert.equal(log.grantTypes[0], 'authorization_code');
+    assert.equal(log.responseTypes[0], 'code');
+    assert.equal(JSON.stringify(log).includes('/callback'), false);
+    assert.equal(JSON.stringify(log).includes('private=value'), false);
+    assert.equal(JSON.stringify(log).includes('test-client-id'), false);
+  });
+});
+
+test('HTTP real: registra el error de JSON malformado sin exponer el cuerpo', async () => {
+  await withDcrTestServer(async (baseUrl, lines) => {
+    const response = await fetch(`${baseUrl}/oauth/register`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: '{"redirect_uris":',
+    });
+
+    assert.equal(response.status, 400);
+    assert.deepEqual(await response.json(), { error: 'invalid_json' });
+    assert.equal(lines.length, 1);
+
+    const log = JSON.parse(lines[0]);
+    assert.equal(log.event, 'oauth.dcr');
+    assert.equal(log.status, 400);
+    assert.equal(log.oauthError.code, 'invalid_json');
+    assert.equal(JSON.stringify(log).includes('redirect_uris'), false);
+  });
+});
