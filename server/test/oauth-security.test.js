@@ -120,3 +120,41 @@ test('no acepta tokens alterados ni client id falsificados', () => {
   assert.equal(res.statusCode, 400);
   assert.equal(res.body.error, 'invalid_client_metadata');
 });
+
+test('rechaza cuentas distintas y correos no verificados antes del consentimiento', async () => {
+  for (const user of [
+    { id: 'user_other', email: 'otra.cuenta@example.com', emailVerified: true },
+    { id: 'user_unverified', email: 'miko.bot.net@gmail.com', emailVerified: false },
+  ]) {
+    let options;
+    const service = createOAuthService({
+      config,
+      workosClient: {
+        userManagement: {
+          getAuthorizationUrl(value) { options = value; return 'https://workos.example/authorize'; },
+          async authenticateWithCode() { return { user }; },
+        },
+      },
+    });
+    const registration = response();
+    service.registerClient({ body: { redirect_uris: ['https://client.example/callback'] } }, registration);
+    const clientId = registration.body.client_id;
+    const verifier = 'z'.repeat(64);
+    const challenge = createHash('sha256').update(verifier).digest('base64url');
+    const authorization = response();
+    service.authorize({ query: {
+      client_id: clientId,
+      redirect_uri: 'https://client.example/callback',
+      response_type: 'code',
+      resource: 'https://connector.example/mcp',
+      code_challenge: challenge,
+      code_challenge_method: 'S256',
+    } }, authorization);
+    const callback = response();
+    await service.callback({ query: { state: options.state, code: 'workos-code' } }, callback);
+    assert.equal(callback.statusCode, 302);
+    const target = new URL(callback.location);
+    assert.equal(target.searchParams.get('error'), 'access_denied');
+    assert.equal(target.searchParams.has('code'), false);
+  }
+});
