@@ -39,7 +39,11 @@ func configure(url: String, token: String) -> bool:
 
 ## Compatibilidad con instalaciones de escritorio que ya usan variables de entorno.
 func configure_from_environment() -> bool:
-	return configure(OS.get_environment(ENV_URL), OS.get_environment(ENV_TOKEN))
+	var url := OS.get_environment(ENV_URL).strip_edges()
+	var token := OS.get_environment(ENV_TOKEN).strip_edges()
+	if url.is_empty() and token.is_empty():
+		return false
+	return configure(url, token)
 
 
 static func is_secure_url(url: String) -> bool:
