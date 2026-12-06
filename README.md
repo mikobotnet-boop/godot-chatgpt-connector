@@ -17,6 +17,7 @@ Ver [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 - Las herramientas no declaradas se deniegan.
 - Las operaciones de escritura conservan la aprobación humana dentro de Godot.
 - El relay del plugin usa un token separado del acceso MCP.
+- En Android, el token del relay se introduce en el dock, se oculta en pantalla y permanece solo en memoria; no se guarda en el proyecto.
 
 Lee [docs/SECURITY.md](docs/SECURITY.md) antes de desplegar.
 
@@ -37,9 +38,20 @@ No reutilices secretos de producción en desarrollo.
 
 ## Plugin Godot
 
-Copia `godot-plugin/addons/chatgpt_connector/` a tu proyecto y activa el plugin.
+Copia `godot-plugin/addons/chatgpt_connector/` a `res://addons/chatgpt_connector/` en tu proyecto y activa el plugin desde Ajustes del proyecto → Plugins.
 
-Configura las variables de entorno del sistema antes de abrir Godot:
+### Godot Android
+
+1. Abre el dock **ChatGPT Connector**.
+2. Comprueba que la URL sea `wss://godot-chatgpt-connector.onrender.com/relay`.
+3. Pega el valor actual de `RELAY_TOKEN` de Render en el campo protegido.
+4. Pulsa **Conectar** y espera el estado **Conectado**.
+
+El token se borra del campo al pulsar Conectar. El complemento lo conserva solo en memoria mientras está conectado. Al cerrar o desactivar el complemento, se elimina de memoria; tendrás que introducirlo de nuevo en la siguiente sesión. No se guarda en `project.godot`, archivos del proyecto ni Git.
+
+### Escritorio
+
+Se conserva la configuración por variables de entorno del sistema:
 
 ```text
 CHATGPT_CONNECTOR_URL=wss://TU-SERVIDOR/relay
@@ -54,9 +66,9 @@ Consulta [docs/RENDER_DEPLOYMENT.md](docs/RENDER_DEPLOYMENT.md). El Blueprint es
 
 ## Pruebas
 
-- Servidor: `npm test` (22 pruebas automatizadas).
+- Servidor: `npm test`.
 - CI: instalación, auditoría de dependencias de producción y pruebas unitarias.
-- La integración real WorkOS ↔ cliente MCP ↔ Render y Godot Android continúa pendiente de validación.
+- La integración real WorkOS ↔ cliente MCP ↔ Render y Godot Android requiere validación en el dispositivo/editor de destino.
 
 ## Licencia
 
