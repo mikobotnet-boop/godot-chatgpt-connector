@@ -146,6 +146,7 @@ export function createOAuthService({ config, workosClient } = {}) {
       clientState: state,
       codeVerifier,
       codeChallenge,
+      clientCodeChallenge: challenge,
     });
     const url = workos.userManagement.getAuthorizationUrl({
       provider: 'authkit',
@@ -236,7 +237,7 @@ export function createOAuthService({ config, workosClient } = {}) {
       redirectUri: entry.redirectUri,
       resource: entry.resource,
       scopes: entry.scopes,
-      codeChallenge: entry.codeChallenge,
+      codeChallenge: entry.clientCodeChallenge,
       subject: entry.subject,
       email: entry.email,
     });
