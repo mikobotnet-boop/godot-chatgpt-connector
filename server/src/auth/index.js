@@ -108,7 +108,8 @@ export function createOAuthService({ config, workosClient, refreshTokenStore } =
     if (!['web', 'native'].includes(applicationType)) {
       return sendOAuthError(res, 400, 'invalid_client_metadata', 'application_type debe ser web o native.');
     }
-    const grantTypes = body.grant_types ?? ['authorization_code'];\n    const clientId = createClientId({ redirect_uris: redirects, client_name: body.client_name, application_type: applicationType, grant_types: grantTypes });
+    const grantTypes = body.grant_types ?? ['authorization_code'];
+    const clientId = createClientId({ redirect_uris: redirects, client_name: body.client_name, application_type: applicationType, grant_types: grantTypes });
     res.set('Cache-Control', 'no-store').status(201).json({
       client_id: clientId,
       client_id_issued_at: Math.floor(Date.now() / 1000),
