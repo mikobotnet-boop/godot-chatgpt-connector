@@ -85,7 +85,9 @@ export function createOAuthService({ config, workosClient } = {}) {
   function registerClient(req, res) {
     const body = req.body ?? {};
     const redirects = body.redirect_uris;
-    if (!Array.isArray(redirects) || redirects.length < 1 || redirects.length > 10 ||
+    if (!Array.isArray(redirects) || redirects.length < 1 || redirects.length > 5 ||
+        redirects.some(uri => typeof uri !== 'string' || uri.length > 1024) ||
+        redirects.reduce((sum, uri) => sum + (typeof uri === 'string' ? uri.length : 2049), 0) > 3000 ||
         !redirects.every(validateRedirectUri) || new Set(redirects).size !== redirects.length) {
       return sendOAuthError(res, 400, 'invalid_client_metadata', 'redirect_uris debe contener URI HTTPS o loopback válidas y únicas.');
     }
