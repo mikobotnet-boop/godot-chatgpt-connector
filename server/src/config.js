@@ -12,7 +12,8 @@ export const config = {
   port: Number(env.PORT ?? 8787),
   appBaseUrl: (env.APP_BASE_URL ?? '').replace(/\/$/, ''),
   workosClientId: env.WORKOS_CLIENT_ID ?? '',
-  workosApiKey: env.WORKOS_API_KEY ?? '',\n  databaseUrl: env.DATABASE_URL ?? '',
+  workosApiKey: env.WORKOS_API_KEY ?? '',
+  databaseUrl: env.DATABASE_URL ?? '',
   workosRedirectUri: env.WORKOS_REDIRECT_URI ?? '',
   oauthSigningSecret: env.OAUTH_SIGNING_SECRET ?? '',
   allowedEmail: ALLOWED_EMAIL,
@@ -48,7 +49,10 @@ export function assertConfig() {
   if (base.protocol !== 'https:' && !['localhost', '127.0.0.1'].includes(base.hostname)) {
     throw new Error('APP_BASE_URL debe usar HTTPS fuera de localhost.');
   }
-  if (!config.databaseUrl.startsWith('postgres://') && !config.databaseUrl.startsWith('postgresql://')) {\n    throw new Error('DATABASE_URL debe apuntar a una base PostgreSQL persistente.');\n  }\n  if (!config.workosClientId.startsWith('client_')) {
+  if (!config.databaseUrl.startsWith('postgres://') && !config.databaseUrl.startsWith('postgresql://')) {
+    throw new Error('DATABASE_URL debe apuntar a una base PostgreSQL persistente.');
+  }
+  if (!config.workosClientId.startsWith('client_')) {
     throw new Error('WORKOS_CLIENT_ID no está configurado correctamente.');
   }
   if (!config.workosApiKey.startsWith('sk_')) {
