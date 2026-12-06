@@ -66,3 +66,21 @@ test('registra código y descripción de rechazo DCR sin incluir secretos', () =
   assert.equal(log.oauthError.code, 'invalid_client_metadata');
   assert.match(log.oauthError.description, /redirect_uris/);
 });
+
+test('registra intentos DCR aunque el cuerpo JSON no llegue a parsearse', () => {
+  const lines = [];
+  const middleware = createDcrDiagnostics({ logger: line => lines.push(line) });
+  const req = { method: 'POST' };
+  const res = fakeResponse();
+  res.statusCode = 400;
+
+  middleware(req, res, () => {});
+  res.json({ error: 'invalid_json' });
+  res.finish();
+
+  const log = JSON.parse(lines[0]);
+  assert.equal(log.event, 'oauth.dcr');
+  assert.equal(log.status, 400);
+  assert.equal(log.oauthError.code, 'invalid_json');
+  assert.equal(log.redirectUriCount, 0);
+});
