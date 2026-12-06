@@ -42,6 +42,9 @@ export function assertConfig() {
   } catch {
     throw new Error('APP_BASE_URL debe ser la URL pública HTTPS del servicio Render.');
   }
+  if (base.pathname !== '/' || base.search || base.hash) {
+    throw new Error('APP_BASE_URL debe contener solo el origen público, sin ruta ni parámetros.');
+  }
   if (base.protocol !== 'https:' && !['localhost', '127.0.0.1'].includes(base.hostname)) {
     throw new Error('APP_BASE_URL debe usar HTTPS fuera de localhost.');
   }
