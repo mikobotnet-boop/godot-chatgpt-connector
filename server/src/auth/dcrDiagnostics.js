@@ -6,6 +6,7 @@ const ALLOWED_BODY_FIELDS = new Set([
   'token_endpoint_auth_method',
   'grant_types',
   'response_types',
+  'scope',
 ]);
 
 function summarizeRedirectUri(value) {
@@ -27,9 +28,17 @@ function safeEnum(value, allowed) {
   return typeof value === 'string' ? (allowed.includes(value) ? value : 'unsupported') : null;
 }
 
-function safeEnumArray(value, allowed) {
+// Los valores inesperados se muestran solo si parecen identificadores OAuth acotados.
+// Esto permite identificar grant types desconocidos sin registrar texto libre ni controles.
+function safeGrantType(value) {
+  if (typeof value !== 'string') return { value: 'invalid', type: typeof value };
+  if (value.length <= 128 && /^[\x21-\x7E]+$/.test(value)) return value;
+  return { value: 'redacted', length: value.length };
+}
+
+function summarizeGrantTypes(value) {
   if (!Array.isArray(value)) return null;
-  return value.slice(0, 10).map(item => safeEnum(item, allowed) ?? 'invalid');
+  return value.slice(0, 10).map(safeGrantType);
 }
 
 function summarizeBody(body) {
@@ -44,8 +53,11 @@ function summarizeBody(body) {
     clientNameLength: typeof data.client_name === 'string' ? data.client_name.length : null,
     applicationType: safeEnum(data.application_type, ['web', 'native']),
     tokenEndpointAuthMethod: safeEnum(data.token_endpoint_auth_method, ['none']),
-    grantTypes: safeEnumArray(data.grant_types, ['authorization_code']),
-    responseTypes: safeEnumArray(data.response_types, ['code']),
+    grantTypesReceived: summarizeGrantTypes(data.grant_types),
+    responseTypes: Array.isArray(data.response_types)
+      ? data.response_types.slice(0, 10).map(value => safeEnum(value, ['code']) ?? 'invalid')
+      : null,
+    scopeLength: typeof data.scope === 'string' ? data.scope.length : null,
   };
 }
 
