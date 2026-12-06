@@ -17,7 +17,7 @@ Configura en WorkOS la Redirect URI exacta:
 
 `https://TU-SERVICIO.onrender.com/oauth/callback`
 
-El dominio AuthKit `sleek-creek-23-staging.authkit.app` debe pertenecer al mismo entorno que `WORKOS_CLIENT_ID`. El SDK oficial genera el flujo AuthKit con `provider=authkit`; la API key permanece exclusivamente en el servidor.
+El dominio AuthKit configurado para esta integración es `sleek-creek-23-staging.authkit.app` y debe pertenecer al mismo entorno que `WORKOS_CLIENT_ID`. El SDK oficial genera el flujo AuthKit con `provider=authkit`; la API key permanece exclusivamente en el servidor.
 
 ## MCP
 
