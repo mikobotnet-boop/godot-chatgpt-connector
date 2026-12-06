@@ -7,8 +7,11 @@ export function securityHeaders(req, res, next) {
     'Cache-Control': 'no-store',
   });
   const isMetadata = req.path.startsWith('/.well-known/oauth-');
+  // El formulario OAuth puede enviarse desde el origen del cliente registrado.
+  // La validación específica y vinculada al consentimiento se realiza en oauth.consent.
+  const isConsentSubmission = req.method === 'POST' && req.path === '/oauth/consent';
   const sameOrigin = req.headers.origin === `${req.protocol}://${req.get('host')}`;
-  if (req.headers.origin && !isMetadata && !sameOrigin) {
+  if (req.headers.origin && !isMetadata && !isConsentSubmission && !sameOrigin) {
     return res.status(403).json({ error: 'origen no permitido' });
   }
   next();
