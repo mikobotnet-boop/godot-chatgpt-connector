@@ -59,3 +59,20 @@ test('argumentos inesperados en lectura se rechazan', async () => {
     { status: 400 },
   );
 });
+
+const run = (name, args, log) =>
+  dispatchTool({ name, args, registry: buildRegistry(), permissions: loadPermissions(PERMS), relay: fakeRelay(log) });
+
+test('las herramientas de edición piden aprobación', async () => {
+  const log = [];
+  await run('scene_add_node', { type: 'MeshInstance3D', name: 'Cubo', shape: 'box' }, log);
+  await run('script_write', { path: 'res://scripts/a.gd', content: 'extends Node\n' }, log);
+  await run('script_attach', { node_path: 'Cubo', path: 'res://scripts/a.gd' }, log);
+  assert.deepEqual(log.map((e) => e.opts.approvalRequired), [true, true, true]);
+});
+
+test('no se puede escribir el conector ni salir de la escena', async () => {
+  await assert.rejects(run('script_write', { path: 'res://Addons/chatgpt_connector/plugin.gd', content: '' }), { status: 403 });
+  await assert.rejects(run('script_write', { path: 'res://project.godot', content: '' }), { status: 403 });
+  await assert.rejects(run('scene_add_node', { parent_path: '../x', type: 'Node', name: 'a' }), { status: 400 });
+});
