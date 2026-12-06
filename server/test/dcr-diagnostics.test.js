@@ -42,6 +42,7 @@ test('HTTP real: registra metadatos permitidos sin exponer URI, client_id ni cam
         redirect_uris: ['https://claude.example/callback?private=value'],
         grant_types: ['authorization_code'],
         response_types: ['code'],
+        scope: 'godot:read godot:write',
         'private-token-secret-value': 'do-not-log',
       }),
     });
@@ -53,9 +54,9 @@ test('HTTP real: registra metadatos permitidos sin exponer URI, client_id ni cam
     assert.equal(log.status, 201);
     assert.equal(log.redirectUriCount, 1);
     assert.equal(log.redirectUris[0].hostname, 'claude.example');
-    assert.equal(log.grantTypes[0], 'authorization_code');
+    assert.equal(log.grantTypesReceived[0], 'authorization_code');
     assert.equal(log.responseTypes[0], 'code');
-    assert.equal(log.unknownBodyFieldCount, 1);
+    assert.equal(log.unknownBodyFieldCount, 1); // Solo el campo arbitrario; scope es metadato reconocido.
     const serialized = JSON.stringify(log);
     for (const secret of ['/callback', 'private=value', 'test-client-id', 'private-token-secret-value', 'do-not-log']) {
       assert.equal(serialized.includes(secret), false);
@@ -95,4 +96,47 @@ test('HTTP real: aplica el límite antes de procesar JSON y registra el 429', as
     assert.equal(log.status, 429);
     assert.equal(log.bodyFieldCount, 0);
   }, { rateLimit: createRateLimiter({ max: 0 }) });
+});
+
+
+test('HTTP real: revela grant_types desconocido acotado y redacta texto arbitrario', async () => {
+  await withDcrTestServer(async (baseUrl, lines) => {
+    const response = await fetch(`${baseUrl}/oauth/register`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        redirect_uris: ['https://claude.example/callback'],
+        grant_types: ['authorization_code', 'urn:example:custom_grant'],
+        scope: 'godot:read godot:write',
+      }),
+    });
+    assert.equal(response.status, 201);
+    await response.json();
+    const log = JSON.parse(lines[0]);
+    assert.deepEqual(log.grantTypesReceived, ['authorization_code', 'urn:example:custom_grant']);
+    assert.equal(log.scopeLength, 'godot:read godot:write'.length);
+    assert.equal(log.unknownBodyFieldCount, 0);
+  });
+});
+
+test('HTTP real: no registra texto libre ni caracteres de control dentro de grant_types', async () => {
+  await withDcrTestServer(async (baseUrl, lines) => {
+    const response = await fetch(`${baseUrl}/oauth/register`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        redirect_uris: ['https://claude.example/callback'],
+        grant_types: ['authorization_code', 'private value\\nsecret'],
+      }),
+    });
+    assert.equal(response.status, 201);
+    await response.json();
+    const log = JSON.parse(lines[0]);
+    assert.deepEqual(log.grantTypesReceived, [
+      'authorization_code',
+      { value: 'redacted', length: 'private value\\nsecret'.length },
+    ]);
+    assert.equal(JSON.stringify(log).includes('private value'), false);
+    assert.equal(JSON.stringify(log).includes('secret'), false);
+  });
 });
