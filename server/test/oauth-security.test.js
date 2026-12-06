@@ -102,6 +102,11 @@ test('el flujo OAuth exige registro, PKCE, autenticación WorkOS y consentimient
   assert.equal(consentPage.statusCode, 200);
   assert.match(consentPage.body, /Test MCP client/);
   assert.match(consentPage.body, /miko\.bot\.net@gmail\.com/);
+  assert.equal(consentPage.headers['Referrer-Policy'], 'same-origin');
+  assert.equal(
+    consentPage.headers['Content-Security-Policy'],
+    "default-src 'none'; form-action 'self' https://client.example; base-uri 'none'; frame-ancestors 'none'",
+  );
 
   const consent = response();
   service.consent({ headers: { origin: 'https://connector.example' }, body: { consent: consentId, decision: 'approve' } }, consent);
