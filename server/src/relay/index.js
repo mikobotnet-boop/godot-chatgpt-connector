@@ -4,6 +4,9 @@ import { safeEqual } from '../security/crypto.js';
 import { ToolError } from '../security/errors.js';
 
 const MAX_PAYLOAD = 256 * 1024;
+const READ_TIMEOUT_MS = 10_000;
+// Mayor que APPROVAL_TIMEOUT_SEC (60 s) del plugin, para no abandonar una escritura aún aprobable.
+export const APPROVAL_TIMEOUT_MS = 70_000;
 
 /**
  * Relay entre el servidor MCP y el plugin de Godot.
@@ -67,7 +70,8 @@ export function createRelay({ token }) {
       wss.handleUpgrade(req, socket, head, (ws) => wss.emit('connection', ws, req));
     },
 
-    send(tool, args, { approvalRequired = false, timeoutMs = 10_000 } = {}) {
+    send(tool, args, { approvalRequired = false, timeoutMs } = {}) {
+      const waitMs = timeoutMs ?? (approvalRequired ? APPROVAL_TIMEOUT_MS : READ_TIMEOUT_MS);
       if (!pluginSocket || pluginSocket.readyState !== WebSocket.OPEN) {
         return Promise.reject(new ToolError('Godot no está conectado', 503));
       }
@@ -76,7 +80,7 @@ export function createRelay({ token }) {
         const timer = setTimeout(() => {
           pending.delete(id);
           reject(new ToolError('tiempo de espera agotado', 504));
-        }, timeoutMs);
+        }, waitMs);
         pending.set(id, { resolve, reject, timer });
         pluginSocket.send(JSON.stringify({ id, tool, args, approval_required: approvalRequired }));
       });

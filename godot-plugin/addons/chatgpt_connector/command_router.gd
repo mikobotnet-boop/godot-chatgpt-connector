@@ -45,6 +45,12 @@ func load_permissions(path: String = PERMISSIONS_PATH) -> bool:
 	return true
 
 
+## Si se pierde la conexión, una escritura pendiente se rechaza: el servidor ya la dio por fallida.
+func on_connection_changed(connected: bool) -> void:
+	if not connected and _awaiting_approval:
+		_dock.deny_pending()
+
+
 func dispatch(command: Dictionary) -> void:
 	var id := str(command.get("id", ""))
 	var tool := str(command.get("tool", ""))

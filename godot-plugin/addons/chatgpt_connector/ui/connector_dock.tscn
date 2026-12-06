@@ -13,8 +13,14 @@ text = "Desconectado"
 visible = false
 layout_mode = 2
 
-[node name="ApprovalText" type="Label" parent="ApprovalBox"]
+[node name="Scroll" type="ScrollContainer" parent="ApprovalBox"]
+custom_minimum_size = Vector2(0, 160)
 layout_mode = 2
+horizontal_scroll_mode = 0
+
+[node name="ApprovalText" type="Label" parent="ApprovalBox/Scroll"]
+layout_mode = 2
+size_flags_horizontal = 3
 autowrap_mode = 3
 
 [node name="Buttons" type="HBoxContainer" parent="ApprovalBox"]

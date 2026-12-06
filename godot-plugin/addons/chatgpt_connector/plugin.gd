@@ -24,6 +24,7 @@ func _enter_tree() -> void:
 	_router.result_ready.connect(_relay.send_result)
 	_relay.command_received.connect(_router.dispatch)
 	_relay.status_changed.connect(_dock.set_connected)
+	_relay.status_changed.connect(_router.on_connection_changed)
 
 	# TODO(4.8): verificar la API de docks en beta5 (los editores de pantalla pasaron a docks).
 	add_control_to_dock(DOCK_SLOT_RIGHT_UL, _dock)

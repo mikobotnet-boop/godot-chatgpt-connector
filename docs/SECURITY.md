@@ -11,16 +11,16 @@ pendientes marcados abajo; **no exponer el servidor públicamente hasta cerrarlo
 |---|---|---|---|---|
 | 1 | Crítico | `/mcp` sin autenticación | Bearer obligatorio con comparación en tiempo constante. El servidor no arranca sin `MCP_TOKEN` válido | `auth/index.js`, `config.js` |
 | 2 | Alto | Permisos solo en el plugin | El servidor carga `permissions.json` y falla si el registro no coincide. Denegación por defecto | `security/permissions.js`, `mcp/tools/index.js` |
-| 3 | Alto | Escritura sin aprobación | Toda escritura pide aprobación en el dock; sin respuesta en 60 s se rechaza | `command_router.gd`, `connector_dock.gd` |
+| 3 | Alto | Escritura sin aprobación | Toda escritura pide aprobación en el dock; sin respuesta en 60 s o si se pierde la conexión se rechaza; el servidor espera 70 s | `command_router.gd`, `connector_dock.gd` |
 | 4 | Alto | Inyección de prompts | Las escrituras no se ejecutan sin una persona en el editor. Ver riesgo residual | `command_router.gd` |
-| 5 | Medio | Lectura de archivos sensibles | Bloqueo de `.env`, claves y credenciales en ambos lados | `path_guard.gd`, `security/paths.js` |
+| 5 | Medio | Lectura de archivos sensibles | Bloqueo de `.env`, claves, tokens, credenciales, `.git`, `.godot` y `export_presets.cfg` en ambos lados | `path_guard.gd`, `security/paths.js` |
 | 6 | Medio | Rutas con `..` sin validar en el plugin | Validación de segmentos en el plugin y en el servidor | `path_guard.gd`, `security/paths.js` |
 | 7 | Medio | Conexión sin cifrar | Solo `wss://`. `ws://` únicamente en localhost con `CHATGPT_CONNECTOR_ALLOW_INSECURE=true` | `relay_client.gd` |
 | 8 | Medio | Token dentro del proyecto | El token se lee de variables de entorno del sistema | `relay_client.gd`, `plugin.gd` |
 | 9 | Bajo | Comparación de token no constante | `crypto.timingSafeEqual` sobre hashes SHA-256 | `security/crypto.js` |
 | 10 | Bajo | Segunda conexión reemplaza a la primera | Se rechaza con 409 mientras haya una sesión activa | `relay/index.js` |
 | 11 | Bajo | Sin límites ni cabeceras | Rate limit por IP, `express.json` con límite de 32 KB, cabeceras defensivas, sin `x-powered-by`, sin versión en `/health`, rechazo de `Origin`, escucha solo en 127.0.0.1 | `index.js`, `security/*` |
-| 12 | Bajo | Dependencias con rangos `^` | Versiones exactas. **Pendiente: `npm audit`** (requiere red) | `package.json` |
+| 12 | Bajo | Dependencias con rangos `^` | Versiones exactas; `express` 4.22.2 y `ws` 8.23.0. **Pendiente: `npm install` y `npm audit`** | `package.json` |
 
 ## Riesgo residual
 

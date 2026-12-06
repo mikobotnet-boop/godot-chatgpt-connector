@@ -6,7 +6,7 @@ signal approval_decided(approved: bool)
 
 @onready var status_label: Label = $StatusLabel
 @onready var approval_box: VBoxContainer = $ApprovalBox
-@onready var approval_text: Label = $ApprovalBox/ApprovalText
+@onready var approval_text: Label = $ApprovalBox/Scroll/ApprovalText
 @onready var approve_button: Button = $ApprovalBox/Buttons/Approve
 @onready var deny_button: Button = $ApprovalBox/Buttons/Deny
 
@@ -27,8 +27,12 @@ func set_config_error(message: String) -> void:
 
 
 func show_approval(tool_name: String, args_json: String) -> void:
-	approval_text.text = "La IA solicita la escritura '%s' con: %s" % [tool_name, args_json.left(500)]
+	approval_text.text = "La IA solicita la escritura '%s' con: %s" % [tool_name, args_json]
 	approval_box.visible = true
+
+
+func deny_pending() -> void:
+	_on_deny()
 
 
 func hide_approval() -> void:

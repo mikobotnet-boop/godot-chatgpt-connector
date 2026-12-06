@@ -37,8 +37,9 @@ func configure_from_environment() -> bool:
 static func is_secure_url(url: String) -> bool:
 	if url.begins_with("wss://"):
 		return true
-	var local := url.begins_with("ws://127.0.0.1") or url.begins_with("ws://localhost")
-	return local and OS.get_environment(ENV_ALLOW_INSECURE) == "true"
+	# El host debe terminar ahí: evita ws://localhost.otro.com y ws://localhost@otro.com
+	var regex := RegEx.create_from_string("^ws://(127\\.0\\.0\\.1|localhost)(:[0-9]{1,5})?(/[^@]*)?$")
+	return regex.search(url) != null and OS.get_environment(ENV_ALLOW_INSECURE) == "true"
 
 
 func start() -> void:

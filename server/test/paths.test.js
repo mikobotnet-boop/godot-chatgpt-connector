@@ -21,3 +21,12 @@ test('rechaza archivos sensibles', () => {
   assert.throws(() => validateResPath('res://certs/server.pem'));
   assert.throws(() => validateResPath('res://keys/id_rsa'));
 });
+
+test('rechaza credenciales de Godot/Git y trucos de nombre', () => {
+  for (const p of [
+    'res://.godot/export_credentials.cfg', 'res://export_presets.cfg', 'res://.git/config',
+    'res://api.token', 'res://server.pem.', 'res://.env ', 'res://a.gd:stream', 'res://a\n.gd',
+  ]) {
+    assert.throws(() => validateResPath(p), p);
+  }
+});

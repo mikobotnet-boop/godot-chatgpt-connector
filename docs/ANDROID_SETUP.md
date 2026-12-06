@@ -18,7 +18,8 @@ Requisitos:
 
 1. Editor Godot 4.8 para Android instalado.
 2. El addon `chatgpt_connector` copiado al proyecto (por ejemplo, mediante almacenamiento compartido o Git).
-3. `RELAY_URL` y `RELAY_TOKEN` configurados en el plugin.
+3. Variables de entorno `CHATGPT_CONNECTOR_URL` y `CHATGPT_CONNECTOR_TOKEN` visibles para el editor.
+   Falta comprobar si el editor Android permite definirlas; si no, el plugin no conectará.
 4. Servidor relay accesible por HTTPS desde el teléfono.
 
 ## Pendiente de verificar
