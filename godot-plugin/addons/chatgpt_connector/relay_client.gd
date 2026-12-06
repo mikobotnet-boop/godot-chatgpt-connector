@@ -1,6 +1,6 @@
 @tool
 extends Node
-## Cliente WebSocket saliente. Exige wss:// (ws:// solo en desarrollo explícito) y token por entorno.
+## Cliente WebSocket saliente. Exige WSS y mantiene el token solo en memoria.
 
 signal command_received(command: Dictionary)
 signal status_changed(connected: bool)
@@ -14,7 +14,7 @@ const ENV_TOKEN := "CHATGPT_CONNECTOR_TOKEN"
 const ENV_ALLOW_INSECURE := "CHATGPT_CONNECTOR_ALLOW_INSECURE"
 
 var relay_url := ""
-var _token := ""  # Nunca se imprime ni se guarda en el proyecto.
+var _token := ""
 var _enabled := false
 var _peer: WebSocketPeer = null
 var _connected := false
@@ -22,27 +22,38 @@ var _retry_timer := 0.0
 var _retry_delay := RECONNECT_MIN
 
 
-func configure_from_environment() -> bool:
-	relay_url = OS.get_environment(ENV_URL).strip_edges()
-	_token = OS.get_environment(ENV_TOKEN).strip_edges()
+## Configuración introducida desde el dock. No se escribe en disco ni en ProjectSettings.
+func configure(url: String, token: String) -> bool:
+	relay_url = url.strip_edges()
+	_token = token.strip_edges()
 	if _token.length() < MIN_TOKEN_LENGTH:
 		push_error("chatgpt_connector: token ausente o demasiado corto.")
+		_token = ""
 		return false
 	if not is_secure_url(relay_url):
-		push_error("chatgpt_connector: la URL debe ser wss:// (ws:// solo con CHATGPT_CONNECTOR_ALLOW_INSECURE=true en localhost).")
+		push_error("chatgpt_connector: se requiere una URL wss:// válida.")
+		_token = ""
 		return false
 	return true
+
+
+## Compatibilidad con instalaciones de escritorio que ya usan variables de entorno.
+func configure_from_environment() -> bool:
+	return configure(OS.get_environment(ENV_URL), OS.get_environment(ENV_TOKEN))
 
 
 static func is_secure_url(url: String) -> bool:
 	if url.begins_with("wss://"):
 		return true
-	# El host debe terminar ahí: evita ws://localhost.otro.com y ws://localhost@otro.com
+	# Solo permite HTTP sin TLS en localhost cuando se habilita explícitamente.
 	var regex := RegEx.create_from_string("^ws://(127\\.0\\.0\\.1|localhost)(:[0-9]{1,5})?(/[^@]*)?$")
 	return regex.search(url) != null and OS.get_environment(ENV_ALLOW_INSECURE) == "true"
 
 
 func start() -> void:
+	if _token.length() < MIN_TOKEN_LENGTH or not is_secure_url(relay_url):
+		push_error("chatgpt_connector: configura una URL y un token válidos antes de conectar.")
+		return
 	_enabled = true
 	_retry_timer = 0.0
 
@@ -52,6 +63,7 @@ func stop() -> void:
 	if _peer != null:
 		_peer.close(1000, "stop")
 	_peer = null
+	_token = ""
 	if _connected:
 		_connected = false
 		status_changed.emit(false)
@@ -87,7 +99,7 @@ func send_result(request_id: String, ok: bool, payload: Dictionary) -> void:
 	if not _connected or _peer == null:
 		return
 	var text := JSON.stringify({"id": request_id, "ok": ok, "payload": payload})
-	if text.length() > MAX_MESSAGE_BYTES:
+	if text.to_utf8_buffer().size() > MAX_MESSAGE_BYTES:
 		text = JSON.stringify({"id": request_id, "ok": false, "payload": {"error": "respuesta demasiado grande"}})
 	_peer.send_text(text)
 
@@ -105,6 +117,8 @@ func _on_closed() -> void:
 		_connected = false
 		status_changed.emit(false)
 	_peer = null
+	if not _enabled:
+		return
 	_retry_timer = _retry_delay
 	_retry_delay = min(_retry_delay * 2.0, RECONNECT_MAX)
 
