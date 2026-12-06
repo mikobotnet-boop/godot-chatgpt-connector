@@ -66,7 +66,7 @@ test('el flujo OAuth exige registro, PKCE, autenticación WorkOS y consentimient
     client_name: 'Test MCP client',
     redirect_uris: ['https://client.example/callback'],
     token_endpoint_auth_method: 'none',
-    grant_types: ['authorization_code'],
+    grant_types: ['authorization_code', 'refresh_token'],
     response_types: ['code'],
   } }, registration);
   assert.equal(registration.statusCode, 201);
