@@ -32,7 +32,7 @@ function safeEnum(value, allowed) {
 // Esto permite identificar grant types desconocidos sin registrar texto libre ni controles.
 function safeGrantType(value) {
   if (typeof value !== 'string') return { value: 'invalid', type: typeof value };
-  if (value.length <= 128 && /^[A-Za-z0-9][A-Za-z0-9._:-]*$/.test(value)) return value;
+  if (value.length <= 128 && /^[\\x21-\\x7E]+$/.test(value)) return value;
   return { value: 'redacted', length: value.length };
 }
 
