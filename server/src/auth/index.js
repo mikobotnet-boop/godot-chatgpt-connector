@@ -18,8 +18,8 @@ function safeEqual(a, b) {
   return left.length === right.length && timingSafeEqual(left, right);
 }
 
-function hmac(value, secret) {
-  return createHmac('sha256', secret).update(value).digest('base64url');
+function hmac(value, secret, purpose) {
+  return createHmac('sha256', secret).update(purpose).update('\\0').update(value).digest('base64url');
 }
 
 function cleanExpired(map, now = Date.now()) {
@@ -57,7 +57,7 @@ export function createOAuthService({ config, workosClient } = {}) {
       application_type: metadata.application_type,
       iat: Math.floor(Date.now() / 1000),
     }));
-    return `${payload}.${hmac(payload, config.oauthSigningSecret)}`;
+    return `${payload}.${hmac(payload, config.oauthSigningSecret, 'client-id')}`;
   }
 
   function readClientId(clientId) {
@@ -190,7 +190,7 @@ export function createOAuthService({ config, workosClient } = {}) {
         clientId: config.workosClientId,
       });
       const email = String(result.user?.email ?? '').trim().toLowerCase();
-      if (email !== ALLOWED_EMAIL || result.user?.emailVerified !== true) {
+      if (email !== ALLOWED_EMAIL || result.user?.emailVerified !== true || typeof result.user?.id !== 'string' || !result.user.id) {
         const target = new URL(pending.redirectUri);
         target.searchParams.set('error', 'access_denied');
         target.searchParams.set('error_description', 'La cuenta no está autorizada.');
@@ -262,7 +262,7 @@ export function createOAuthService({ config, workosClient } = {}) {
     const header = b64url(JSON.stringify({ alg: 'HS256', typ: 'JWT' }));
     const body = b64url(JSON.stringify(payload));
     const input = `${header}.${body}`;
-    return `${input}.${hmac(input, config.oauthSigningSecret)}`;
+    return `${input}.${hmac(input, config.oauthSigningSecret, 'access-token')}`;
   }
 
   function verifyAccessToken(token) {
@@ -279,8 +279,8 @@ export function createOAuthService({ config, workosClient } = {}) {
       if (head.alg !== 'HS256' || head.typ !== 'JWT' ||
           claims.iss !== config.appBaseUrl || claims.aud !== `${config.appBaseUrl}/mcp` ||
           typeof claims.exp !== 'number' || claims.exp <= now ||
-          typeof claims.iat !== 'number' || claims.iat > now + 60 ||
-          typeof claims.sub !== 'string' || claims.email !== ALLOWED_EMAIL ||
+          typeof claims.iat !== 'number' || claims.iat > now + 60 || claims.exp - claims.iat > ACCESS_TOKEN_TTL_SECONDS ||
+          typeof claims.sub !== 'string' || claims.email !== ALLOWED_EMAIL || claims.email_verified !== true ||
           typeof claims.client_id !== 'string' || !Array.isArray(claims.scope) ||
           claims.scope.some(scope => !ALLOWED_SCOPES.has(scope))) return null;
       return {
@@ -325,6 +325,7 @@ export function createOAuthService({ config, workosClient } = {}) {
       sub: entry.subject,
       aud: entry.resource,
       email: entry.email,
+      email_verified: true,
       client_id: entry.clientId,
       scope: entry.scopes,
       iat: now,
