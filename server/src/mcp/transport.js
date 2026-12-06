@@ -5,6 +5,23 @@ import { ToolError } from '../security/errors.js';
 
 const toolSchemas = {
   scene_get_tree: z.object({}).strict(),
+  scene_add_node: z.object({
+    parent_path: z.string().max(256).optional(),
+    type: z.string().min(1).max(64),
+    name: z.string().min(1).max(64),
+    shape: z.enum(['box', 'sphere', 'cylinder', 'capsule', 'plane']).optional(),
+    position: z.array(z.number()).length(3).optional(),
+  }).strict(),
+  script_read: z.object({ path: z.string().min(1).max(512) }).strict(),
+  script_write: z.object({
+    path: z.string().min(1).max(512),
+    content: z.string().max(100000),
+    overwrite: z.boolean().optional(),
+  }).strict(),
+  script_attach: z.object({
+    node_path: z.string().min(1).max(256),
+    path: z.string().min(1).max(512),
+  }).strict(),
   github_create_pr: z.object({
     title: z.string().min(1).max(200),
     body: z.string().max(10000).optional(),

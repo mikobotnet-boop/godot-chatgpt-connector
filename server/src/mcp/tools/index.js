@@ -1,8 +1,9 @@
 import { godotGetSceneTree } from './godot_get_scene_tree.js';
 import { githubCreatePr } from './github_create_pr.js';
+import { sceneAddNode, scriptRead, scriptWrite, scriptAttach } from './godot_editor_tools.js';
 
 export function buildRegistry() {
-  return new Map([godotGetSceneTree, githubCreatePr].map((tool) => [tool.name, tool]));
+  return new Map([godotGetSceneTree, githubCreatePr, sceneAddNode, scriptRead, scriptWrite, scriptAttach].map((tool) => [tool.name, tool]));
 }
 
 /** Falla al arrancar si una herramienta no está declarada o su acceso no coincide con permissions.json. */
