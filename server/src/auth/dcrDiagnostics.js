@@ -1,4 +1,13 @@
 /** Diagnóstico temporal de Dynamic Client Registration. Nunca registra URIs completas, tokens ni secretos. */
+const ALLOWED_BODY_FIELDS = new Set([
+  'client_name',
+  'redirect_uris',
+  'application_type',
+  'token_endpoint_auth_method',
+  'grant_types',
+  'response_types',
+]);
+
 function summarizeRedirectUri(value) {
   if (typeof value !== 'string') return { type: typeof value };
   try {
@@ -24,10 +33,12 @@ function safeEnumArray(value, allowed) {
 }
 
 function summarizeBody(body) {
-  const data = body && typeof body === 'object' ? body : {};
+  const data = body && typeof body === 'object' && !Array.isArray(body) ? body : {};
   const redirectUris = Array.isArray(data.redirect_uris) ? data.redirect_uris : [];
+  const fields = Object.keys(data);
   return {
-    bodyFields: Object.keys(data).slice(0, 30).sort(),
+    bodyFieldCount: fields.length,
+    unknownBodyFieldCount: fields.filter(field => !ALLOWED_BODY_FIELDS.has(field)).length,
     redirectUriCount: redirectUris.length,
     redirectUris: redirectUris.slice(0, 5).map(summarizeRedirectUri),
     clientNameLength: typeof data.client_name === 'string' ? data.client_name.length : null,
