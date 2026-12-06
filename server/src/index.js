@@ -9,6 +9,7 @@ import { loadPermissions } from './security/permissions.js';
 import { buildRegistry, assertRegistryMatchesPermissions } from './mcp/tools/index.js';
 import { ToolError } from './security/errors.js';
 import { createOAuthService } from './auth/index.js';
+import { createRefreshTokenStore } from './auth/refreshTokenStore.js';
 import { createDcrDiagnostics } from './auth/dcrDiagnostics.js';
 import { oauthMetadataResponse, getOAuthProtectedResourceMetadataUrl } from '@modelcontextprotocol/server';
 
@@ -24,7 +25,9 @@ app.set('trust proxy', 1);
 app.use(securityHeaders);
 
 const relay = createRelay({ token: config.relayToken });
-const oauth = createOAuthService({ config });
+const refreshTokenStore = createRefreshTokenStore();
+await refreshTokenStore.initialize();
+const oauth = createOAuthService({ config, refreshTokenStore });
 const mcp = createMcpHandlerForConnector({ relay, registry, permissions });
 const appUrl = new URL(config.appBaseUrl);
 const mcpUrl = new URL('/mcp', appUrl);
@@ -35,7 +38,7 @@ const oauthMetadata = {
   token_endpoint: `${config.appBaseUrl}/oauth/token`,
   registration_endpoint: `${config.appBaseUrl}/oauth/register`,
   response_types_supported: ['code'],
-  grant_types_supported: ['authorization_code'],
+  grant_types_supported: ['authorization_code', 'refresh_token'],
   token_endpoint_auth_methods_supported: ['none'],
   code_challenge_methods_supported: ['S256'],
   scopes_supported: ['godot:read', 'godot:write'],
