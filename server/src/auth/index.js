@@ -56,6 +56,7 @@ export function createOAuthService({ config, workosClient, refreshTokenStore } =
       redirect_uris: metadata.redirect_uris,
       client_name: String(metadata.client_name ?? 'MCP client').slice(0, 100),
       application_type: metadata.application_type,
+      grant_types: metadata.grant_types,
       iat: Math.floor(Date.now() / 1000),
     }));
     return `${payload}.${hmac(payload, config.oauthSigningSecret, 'client-id')}`;
@@ -70,6 +71,8 @@ export function createOAuthService({ config, workosClient, refreshTokenStore } =
       if (data.v !== 1 || !Array.isArray(data.redirect_uris) || !data.redirect_uris.length) return null;
       if (!data.redirect_uris.every(validateRedirectUri)) return null;
       if (data.application_type !== 'web' && data.application_type !== 'native') return null;
+      if (data.grant_types !== undefined && (!Array.isArray(data.grant_types) || data.grant_types.some(x => !['authorization_code', 'refresh_token'].includes(x)))) return null;
+      data.grant_types ??= ['authorization_code'];
       return data;
     } catch {
       return null;
