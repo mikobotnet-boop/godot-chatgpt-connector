@@ -48,7 +48,18 @@ test('el flujo OAuth exige registro, PKCE, autenticación WorkOS y consentimient
       },
     },
   };
-  let refreshRecord;\n  const refreshTokenStore = {\n    async create(record) { refreshRecord = record; },\n    async rotate({ tokenHash, nextTokenHash, clientId }) {\n      if (!refreshRecord || refreshRecord.tokenHash !== tokenHash || refreshRecord.clientId !== clientId) return { status: 'invalid' };\n      const record = { clientId: refreshRecord.clientId, subject: refreshRecord.subject, email: refreshRecord.email, scopes: refreshRecord.scopes, resource: refreshRecord.resource };\n      refreshRecord = { ...refreshRecord, tokenHash: nextTokenHash };\n      return { status: 'rotated', record };\n    },\n    async revoke() { refreshRecord = null; },\n  };\n  const service = createOAuthService({ config, workosClient, refreshTokenStore });
+  let refreshRecord;
+  const refreshTokenStore = {
+    async create(record) { refreshRecord = record; },
+    async rotate({ tokenHash, nextTokenHash, clientId }) {
+      if (!refreshRecord || refreshRecord.tokenHash !== tokenHash || refreshRecord.clientId !== clientId) return { status: 'invalid' };
+      const record = { clientId: refreshRecord.clientId, subject: refreshRecord.subject, email: refreshRecord.email, scopes: refreshRecord.scopes, resource: refreshRecord.resource };
+      refreshRecord = { ...refreshRecord, tokenHash: nextTokenHash };
+      return { status: 'rotated', record };
+    },
+    async revoke() { refreshRecord = null; },
+  };
+  const service = createOAuthService({ config, workosClient, refreshTokenStore });
 
   const registration = response();
   service.registerClient({ body: {
@@ -97,7 +108,7 @@ test('el flujo OAuth exige registro, PKCE, autenticación WorkOS y consentimient
   const code = new URL(consent.location).searchParams.get('code');
 
   const tokenResponse = response();
-  service.token({ body: {
+  await service.token({ body: {
     grant_type: 'authorization_code',
     code,
     client_id: clientId,
@@ -109,7 +120,16 @@ test('el flujo OAuth exige registro, PKCE, autenticación WorkOS y consentimient
   const authInfo = service.verifyAccessToken(tokenResponse.body.access_token);
   assert.equal(authInfo.subject, 'user_123');
   assert.deepEqual(authInfo.scopes, ['godot:read', 'godot:write']);
-  assert.equal(authInfo.resource.href, 'https://connector.example/mcp');\n  assert.equal(typeof tokenResponse.body.refresh_token, 'string');\n  const firstRefreshToken = tokenResponse.body.refresh_token;\n  const refreshed = response();\n  await service.token({ body: { grant_type: 'refresh_token', refresh_token: firstRefreshToken, client_id: clientId } }, refreshed);\n  assert.equal(refreshed.statusCode, 200);\n  assert.notEqual(refreshed.body.refresh_token, firstRefreshToken);\n  const replay = response();\n  await service.token({ body: { grant_type: 'refresh_token', refresh_token: firstRefreshToken, client_id: clientId } }, replay);\n  assert.equal(replay.statusCode, 400);
+  assert.equal(authInfo.resource.href, 'https://connector.example/mcp');
+  assert.equal(typeof tokenResponse.body.refresh_token, 'string');
+  const firstRefreshToken = tokenResponse.body.refresh_token;
+  const refreshed = response();
+  await service.token({ body: { grant_type: 'refresh_token', refresh_token: firstRefreshToken, client_id: clientId } }, refreshed);
+  assert.equal(refreshed.statusCode, 200);
+  assert.notEqual(refreshed.body.refresh_token, firstRefreshToken);
+  const replay = response();
+  await service.token({ body: { grant_type: 'refresh_token', refresh_token: firstRefreshToken, client_id: clientId } }, replay);
+  assert.equal(replay.statusCode, 400);
 });
 
 test('no acepta tokens alterados ni client id falsificados', () => {
