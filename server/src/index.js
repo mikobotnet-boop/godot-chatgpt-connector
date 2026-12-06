@@ -9,6 +9,7 @@ import { loadPermissions } from './security/permissions.js';
 import { buildRegistry, assertRegistryMatchesPermissions } from './mcp/tools/index.js';
 import { ToolError } from './security/errors.js';
 import { createOAuthService } from './auth/index.js';
+import { createDcrDiagnostics } from './auth/dcrDiagnostics.js';
 import { oauthMetadataResponse, getOAuthProtectedResourceMetadataUrl } from '@modelcontextprotocol/server';
 
 assertConfig();
@@ -63,7 +64,8 @@ function toWebRequest(req) {
 app.get('/health', (_req, res) => res.json({ ok: true }));
 
 const rateLimit = createRateLimiter(config.rateLimit);
-app.post('/oauth/register', rateLimit, express.json({ limit: '16kb', type: 'application/json' }), oauth.registerClient);
+const dcrDiagnostics = createDcrDiagnostics();
+app.post('/oauth/register', express.json({ limit: '16kb', type: 'application/json' }), dcrDiagnostics, rateLimit, oauth.registerClient);
 app.get('/oauth/authorize', rateLimit, oauth.authorize);
 app.get('/oauth/callback', rateLimit, oauth.callback);
 app.get('/oauth/consent', rateLimit, oauth.consentPage);
