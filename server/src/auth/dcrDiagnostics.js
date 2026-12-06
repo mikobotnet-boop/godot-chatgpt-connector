@@ -14,11 +14,13 @@ function summarizeRedirectUri(value) {
   }
 }
 
-function safeStringArray(value) {
+function safeEnum(value, allowed) {
+  return typeof value === 'string' ? (allowed.includes(value) ? value : 'unsupported') : null;
+}
+
+function safeEnumArray(value, allowed) {
   if (!Array.isArray(value)) return null;
-  return value.slice(0, 10).map(item =>
-    typeof item === 'string' ? item.slice(0, 64) : typeof item,
-  );
+  return value.slice(0, 10).map(item => safeEnum(item, allowed) ?? 'invalid');
 }
 
 export function createDcrDiagnostics({ logger = console.info } = {}) {
@@ -33,12 +35,10 @@ export function createDcrDiagnostics({ logger = console.info } = {}) {
       redirectUriCount: redirectUris.length,
       redirectUris: redirectUris.slice(0, 5).map(summarizeRedirectUri),
       clientNameLength: typeof body.client_name === 'string' ? body.client_name.length : null,
-      applicationType: ['web', 'native'].includes(body.application_type) ? body.application_type : null,
-      tokenEndpointAuthMethod: typeof body.token_endpoint_auth_method === 'string'
-        ? body.token_endpoint_auth_method.slice(0, 64)
-        : null,
-      grantTypes: safeStringArray(body.grant_types),
-      responseTypes: safeStringArray(body.response_types),
+      applicationType: safeEnum(body.application_type, ['web', 'native']),
+      tokenEndpointAuthMethod: safeEnum(body.token_endpoint_auth_method, ['none']),
+      grantTypes: safeEnumArray(body.grant_types, ['authorization_code']),
+      responseTypes: safeEnumArray(body.response_types, ['code']),
     };
 
     let oauthError = null;
