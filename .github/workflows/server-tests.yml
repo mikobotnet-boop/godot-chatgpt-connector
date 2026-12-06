@@ -1,0 +1,29 @@
+name: Server tests
+
+on:
+  pull_request:
+    paths:
+      - 'server/**'
+      - 'config/permissions.json'
+      - '.github/workflows/server-tests.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'server/**'
+      - 'config/permissions.json'
+      - '.github/workflows/server-tests.yml'
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.11.0'
+      - run: npm install
+        working-directory: server
+      - run: npm audit --omit=dev --audit-level=moderate
+        working-directory: server
+      - run: npm test
+        working-directory: server

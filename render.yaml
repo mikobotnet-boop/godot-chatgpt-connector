@@ -1,0 +1,23 @@
+services:
+  - type: web
+    name: godot-chatgpt-connector
+    runtime: node
+    rootDir: server
+    buildCommand: npm install
+    startCommand: npm start
+    healthCheckPath: /health
+    envVars:
+      - key: NODE_VERSION
+        value: 22.11.0
+      - key: HOST
+        value: 0.0.0.0
+      - key: WORKOS_CLIENT_ID
+        value: client_01M94QN6S88QMXF8TX27DM057P
+      - key: APP_BASE_URL
+        sync: false
+      - key: WORKOS_API_KEY
+        sync: false
+      - key: OAUTH_SIGNING_SECRET
+        generateValue: true
+      - key: RELAY_TOKEN
+        generateValue: true
