@@ -66,6 +66,8 @@ const rateLimit = createRateLimiter(config.rateLimit);
 app.post('/oauth/register', rateLimit, express.json({ limit: '16kb', type: 'application/json' }), oauth.registerClient);
 app.get('/oauth/authorize', rateLimit, oauth.authorize);
 app.get('/oauth/callback', rateLimit, oauth.callback);
+app.get('/oauth/consent', rateLimit, oauth.consentPage);
+app.post('/oauth/consent', rateLimit, express.urlencoded({ extended: false, limit: '8kb' }), oauth.consent);
 app.post('/oauth/token', rateLimit, express.urlencoded({ extended: false, limit: '16kb' }), oauth.token);
 
 app.all('/.well-known/oauth-protected-resource/mcp', async (req, res, next) => {
