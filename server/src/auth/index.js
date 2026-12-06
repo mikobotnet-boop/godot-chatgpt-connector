@@ -5,6 +5,7 @@ import { ALLOWED_EMAIL, getWorkosRedirectUri } from '../config.js';
 const AUTH_CODE_TTL_MS = 2 * 60 * 1000;
 const STATE_TTL_MS = 10 * 60 * 1000;
 const ACCESS_TOKEN_TTL_SECONDS = 30 * 60;
+const REFRESH_TOKEN_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 const ALLOWED_SCOPES = new Set(['godot:read', 'godot:write']);
 
 function b64url(value) {
@@ -40,7 +41,7 @@ export function validateRedirectUri(value) {
   }
 }
 
-export function createOAuthService({ config, workosClient } = {}) {
+export function createOAuthService({ config, workosClient, refreshTokenStore } = {}) {
   const workos = workosClient ?? new WorkOS({
     apiKey: config.workosApiKey,
     clientId: config.workosClientId,
@@ -55,6 +56,7 @@ export function createOAuthService({ config, workosClient } = {}) {
       redirect_uris: metadata.redirect_uris,
       client_name: String(metadata.client_name ?? 'MCP client').slice(0, 100),
       application_type: metadata.application_type,
+      grant_types: metadata.grant_types,
       iat: Math.floor(Date.now() / 1000),
     }));
     return `${payload}.${hmac(payload, config.oauthSigningSecret, 'client-id')}`;
@@ -69,6 +71,8 @@ export function createOAuthService({ config, workosClient } = {}) {
       if (data.v !== 1 || !Array.isArray(data.redirect_uris) || !data.redirect_uris.length) return null;
       if (!data.redirect_uris.every(validateRedirectUri)) return null;
       if (data.application_type !== 'web' && data.application_type !== 'native') return null;
+      if (data.grant_types !== undefined && (!Array.isArray(data.grant_types) || data.grant_types.some(x => !['authorization_code', 'refresh_token'].includes(x)))) return null;
+      data.grant_types ??= ['authorization_code'];
       return data;
     } catch {
       return null;
@@ -94,8 +98,8 @@ export function createOAuthService({ config, workosClient } = {}) {
     if (body.token_endpoint_auth_method && body.token_endpoint_auth_method !== 'none') {
       return sendOAuthError(res, 400, 'invalid_client_metadata', 'Solo se admiten clientes públicos con PKCE y sin secreto.');
     }
-    if (body.grant_types && (!Array.isArray(body.grant_types) || body.grant_types.some(x => x !== 'authorization_code'))) {
-      return sendOAuthError(res, 400, 'invalid_client_metadata', 'Solo se admite authorization_code.');
+    if (body.grant_types && (!Array.isArray(body.grant_types) || !body.grant_types.length || body.grant_types.some(x => !['authorization_code', 'refresh_token'].includes(x)) || !body.grant_types.includes('authorization_code') || new Set(body.grant_types).size !== body.grant_types.length)) {
+      return sendOAuthError(res, 400, 'invalid_client_metadata', 'Se admiten authorization_code y refresh_token.');
     }
     if (body.response_types && (!Array.isArray(body.response_types) || body.response_types.some(x => x !== 'code'))) {
       return sendOAuthError(res, 400, 'invalid_client_metadata', 'Solo se admite response_type=code.');
@@ -104,14 +108,15 @@ export function createOAuthService({ config, workosClient } = {}) {
     if (!['web', 'native'].includes(applicationType)) {
       return sendOAuthError(res, 400, 'invalid_client_metadata', 'application_type debe ser web o native.');
     }
-    const clientId = createClientId({ redirect_uris: redirects, client_name: body.client_name, application_type: applicationType });
+    const grantTypes = body.grant_types ?? ['authorization_code'];
+    const clientId = createClientId({ redirect_uris: redirects, client_name: body.client_name, application_type: applicationType, grant_types: grantTypes });
     res.set('Cache-Control', 'no-store').status(201).json({
       client_id: clientId,
       client_id_issued_at: Math.floor(Date.now() / 1000),
       client_name: String(body.client_name ?? 'MCP client').slice(0, 100),
       application_type: applicationType,
       redirect_uris: redirects,
-      grant_types: ['authorization_code'],
+      grant_types: grantTypes,
       response_types: ['code'],
       token_endpoint_auth_method: 'none',
     });
@@ -296,11 +301,55 @@ export function createOAuthService({ config, workosClient } = {}) {
     }
   }
 
-  function token(req, res) {
-    cleanExpired(authorizationCodes);
+  function issueAccessToken(entry) {
+    const now = Math.floor(Date.now() / 1000);
+    return signAccessToken({
+      iss: config.appBaseUrl, sub: entry.subject, aud: entry.resource,
+      email: entry.email, email_verified: true, client_id: entry.clientId,
+      scope: entry.scopes, iat: now, exp: now + ACCESS_TOKEN_TTL_SECONDS,
+      jti: randomBytes(16).toString('hex'),
+    });
+  }
+
+  function hashRefreshToken(value) {
+    return createHash('sha256').update(value).digest('hex');
+  }
+
+  async function token(req, res) {
     const body = req.body ?? {};
+    if (body.grant_type === 'refresh_token') {
+      if (!refreshTokenStore) return sendOAuthError(res, 503, 'temporarily_unavailable', 'Almacenamiento persistente no disponible.');
+      const client = readClientId(body.client_id);
+      if (!client || typeof body.refresh_token !== 'string' || body.refresh_token.length < 40 || body.refresh_token.length > 256) {
+        return sendOAuthError(res, 400, 'invalid_grant', 'Refresh token o cliente no válido.');
+      }
+      const nextRefreshToken = randomBytes(48).toString('base64url');
+      let rotated;
+      try {
+        rotated = await refreshTokenStore.rotate({
+          tokenHash: hashRefreshToken(body.refresh_token),
+          nextTokenHash: hashRefreshToken(nextRefreshToken),
+          clientId: body.client_id,
+          expiresAt: new Date(Date.now() + REFRESH_TOKEN_TTL_MS),
+        });
+      } catch {
+        return sendOAuthError(res, 503, 'temporarily_unavailable', 'No se pudo renovar la sesión.');
+      }
+      if (rotated.status !== 'rotated') return sendOAuthError(res, 400, 'invalid_grant', 'Refresh token inválido, expirado, revocado o reutilizado.');
+      const entry = rotated.record;
+      if (body.resource && body.resource !== entry.resource) {
+        await refreshTokenStore.revoke(hashRefreshToken(nextRefreshToken), body.client_id).catch(() => {});
+        return sendOAuthError(res, 400, 'invalid_target', 'resource no coincide con el recurso autorizado.');
+      }
+      return res.set('Cache-Control', 'no-store').set('Pragma', 'no-cache').json({
+        access_token: issueAccessToken(entry), token_type: 'Bearer',
+        expires_in: ACCESS_TOKEN_TTL_SECONDS, refresh_token: nextRefreshToken,
+        scope: entry.scopes.join(' '),
+      });
+    }
+
     if (body.grant_type !== 'authorization_code') {
-      return sendOAuthError(res, 400, 'unsupported_grant_type', 'Solo se admite authorization_code.');
+      return sendOAuthError(res, 400, 'unsupported_grant_type', 'Solo se admiten authorization_code y refresh_token.');
     }
     const entry = authorizationCodes.get(body.code);
     if (!entry) return sendOAuthError(res, 400, 'invalid_grant', 'Código inválido, expirado o ya utilizado.');
@@ -308,34 +357,32 @@ export function createOAuthService({ config, workosClient } = {}) {
     if (!client || body.client_id !== entry.clientId || body.redirect_uri !== entry.redirectUri) {
       return sendOAuthError(res, 400, 'invalid_grant', 'Cliente o redirect_uri no coinciden.');
     }
-    if (body.resource && body.resource !== entry.resource) {
-      return sendOAuthError(res, 400, 'invalid_target', 'resource no coincide con el recurso autorizado.');
-    }
+    if (body.resource && body.resource !== entry.resource) return sendOAuthError(res, 400, 'invalid_target', 'resource no coincide con el recurso autorizado.');
     if (typeof body.code_verifier !== 'string' || !/^[A-Za-z0-9._~-]{43,128}$/.test(body.code_verifier)) {
       return sendOAuthError(res, 400, 'invalid_grant', 'code_verifier no válido.');
     }
     const calculated = createHash('sha256').update(body.code_verifier).digest('base64url');
-    if (!safeEqual(calculated, entry.codeChallenge)) {
-      return sendOAuthError(res, 400, 'invalid_grant', 'La comprobación PKCE ha fallado.');
-    }
+    if (!safeEqual(calculated, entry.codeChallenge)) return sendOAuthError(res, 400, 'invalid_grant', 'La comprobación PKCE ha fallado.');
+    if (!refreshTokenStore) return sendOAuthError(res, 503, 'temporarily_unavailable', 'Almacenamiento persistente no disponible.');
     authorizationCodes.delete(body.code);
-    const now = Math.floor(Date.now() / 1000);
-    const accessToken = signAccessToken({
-      iss: config.appBaseUrl,
-      sub: entry.subject,
-      aud: entry.resource,
-      email: entry.email,
-      email_verified: true,
-      client_id: entry.clientId,
-      scope: entry.scopes,
-      iat: now,
-      exp: now + ACCESS_TOKEN_TTL_SECONDS,
-      jti: randomBytes(16).toString('hex'),
-    });
-    res.set('Cache-Control', 'no-store').set('Pragma', 'no-cache').json({
-      access_token: accessToken,
-      token_type: 'Bearer',
+    let refreshToken;
+    if (client.grant_types.includes('refresh_token')) {
+      refreshToken = randomBytes(48).toString('base64url');
+      try {
+        await refreshTokenStore.create({
+          tokenHash: hashRefreshToken(refreshToken), familyId: randomBytes(16).toString('hex'),
+          clientId: entry.clientId, subject: entry.subject, email: entry.email,
+          scopes: entry.scopes, resource: entry.resource,
+          expiresAt: new Date(Date.now() + REFRESH_TOKEN_TTL_MS),
+        });
+      } catch {
+        return sendOAuthError(res, 503, 'temporarily_unavailable', 'No se pudo crear la sesión persistente.');
+      }
+    }
+    return res.set('Cache-Control', 'no-store').set('Pragma', 'no-cache').json({
+      access_token: issueAccessToken(entry), token_type: 'Bearer',
       expires_in: ACCESS_TOKEN_TTL_SECONDS,
+      ...(refreshToken ? { refresh_token: refreshToken } : {}),
       scope: entry.scopes.join(' '),
     });
   }

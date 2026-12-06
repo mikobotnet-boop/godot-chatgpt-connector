@@ -2,7 +2,6 @@ import { Pool } from 'pg';
 
 export function createRefreshTokenStore({ connectionString = process.env.DATABASE_URL, pool } = {}) {
   if (!pool && !connectionString) throw new Error('DATABASE_URL es obligatorio para persistir refresh tokens.');
-
   const db = pool ?? new Pool({
     connectionString,
     ssl: { rejectUnauthorized: false },
@@ -10,8 +9,8 @@ export function createRefreshTokenStore({ connectionString = process.env.DATABAS
     idleTimeoutMillis: 30_000,
     connectionTimeoutMillis: 10_000,
   });
-
   let initialized = false;
+
   async function initialize() {
     if (initialized) return;
     await db.query(`
@@ -25,10 +24,12 @@ export function createRefreshTokenStore({ connectionString = process.env.DATABAS
         resource TEXT NOT NULL,
         expires_at TIMESTAMPTZ NOT NULL,
         consumed_at TIMESTAMPTZ,
+        replaced_by_hash CHAR(64),
         revoked_at TIMESTAMPTZ,
         created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
       )
     `);
+    await db.query('ALTER TABLE oauth_refresh_tokens ADD COLUMN IF NOT EXISTS replaced_by_hash CHAR(64)');
     await db.query('CREATE INDEX IF NOT EXISTS oauth_refresh_tokens_family_idx ON oauth_refresh_tokens (family_id)');
     await db.query('CREATE INDEX IF NOT EXISTS oauth_refresh_tokens_expiry_idx ON oauth_refresh_tokens (expires_at)');
     initialized = true;
@@ -51,8 +52,7 @@ export function createRefreshTokenStore({ connectionString = process.env.DATABAS
     try {
       await connection.query('BEGIN');
       const result = await connection.query(
-        'SELECT * FROM oauth_refresh_tokens WHERE token_hash = $1 FOR UPDATE',
-        [tokenHash],
+        'SELECT * FROM oauth_refresh_tokens WHERE token_hash = $1 FOR UPDATE', [tokenHash],
       );
       const current = result.rows[0];
       if (!current) {
@@ -75,17 +75,7 @@ export function createRefreshTokenStore({ connectionString = process.env.DATABAS
       await connection.query(
         'UPDATE oauth_refresh_tokens SET consumed_at = NOW(), replaced_by_hash = $2 WHERE token_hash = $1',
         [tokenHash, nextTokenHash],
-      ).catch(async (error) => {
-        // Older installations are upgraded safely if the replacement column is absent.
-        if (error.code !== '42703') throw error;
-        await connection.query(
-          'ALTER TABLE oauth_refresh_tokens ADD COLUMN IF NOT EXISTS replaced_by_hash CHAR(64)',
-        );
-        await connection.query(
-          'UPDATE oauth_refresh_tokens SET consumed_at = NOW(), replaced_by_hash = $2 WHERE token_hash = $1',
-          [tokenHash, nextTokenHash],
-        );
-      });
+      );
       await connection.query(
         `INSERT INTO oauth_refresh_tokens
          (token_hash, family_id, client_id, subject, email, scopes, resource, expires_at)
@@ -97,11 +87,8 @@ export function createRefreshTokenStore({ connectionString = process.env.DATABAS
       return {
         status: 'rotated',
         record: {
-          clientId: current.client_id,
-          subject: current.subject,
-          email: current.email,
-          scopes: current.scopes,
-          resource: current.resource,
+          clientId: current.client_id, subject: current.subject, email: current.email,
+          scopes: current.scopes, resource: current.resource,
         },
       };
     } catch (error) {
@@ -114,15 +101,25 @@ export function createRefreshTokenStore({ connectionString = process.env.DATABAS
 
   async function revoke(tokenHash, clientId) {
     await initialize();
-    const result = await db.query(
-      'UPDATE oauth_refresh_tokens SET revoked_at = NOW() WHERE token_hash = $1 AND client_id = $2 AND revoked_at IS NULL RETURNING family_id',
-      [tokenHash, clientId],
-    );
-    if (result.rowCount) {
-      await db.query(
-        'UPDATE oauth_refresh_tokens SET revoked_at = COALESCE(revoked_at, NOW()) WHERE family_id = $1',
-        [result.rows[0].family_id],
+    const connection = await db.connect();
+    try {
+      await connection.query('BEGIN');
+      const found = await connection.query(
+        'SELECT family_id FROM oauth_refresh_tokens WHERE token_hash = $1 AND client_id = $2 FOR UPDATE',
+        [tokenHash, clientId],
       );
+      if (found.rowCount) {
+        await connection.query(
+          'UPDATE oauth_refresh_tokens SET revoked_at = COALESCE(revoked_at, NOW()) WHERE family_id = $1',
+          [found.rows[0].family_id],
+        );
+      }
+      await connection.query('COMMIT');
+    } catch (error) {
+      await connection.query('ROLLBACK').catch(() => {});
+      throw error;
+    } finally {
+      connection.release();
     }
   }
 
