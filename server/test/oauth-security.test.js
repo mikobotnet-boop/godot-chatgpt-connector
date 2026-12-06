@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { validateRedirectUri, createOAuthService } from '../src/auth/index.js';
+import { securityHeaders } from '../src/security/headers.js';
 
 const config = {
   appBaseUrl: 'https://connector.example',
@@ -103,7 +104,7 @@ test('el flujo OAuth exige registro, PKCE, autenticación WorkOS y consentimient
   assert.match(consentPage.body, /miko\.bot\.net@gmail\.com/);
 
   const consent = response();
-  service.consent({ body: { consent: consentId, decision: 'approve' } }, consent);
+  service.consent({ headers: { origin: 'https://client.example' }, body: { consent: consentId, decision: 'approve' } }, consent);
   assert.equal(consent.statusCode, 302);
   const code = new URL(consent.location).searchParams.get('code');
 
@@ -177,4 +178,69 @@ test('rechaza cuentas distintas y correos no verificados antes del consentimient
     assert.equal(target.searchParams.get('error'), 'access_denied');
     assert.equal(target.searchParams.has('code'), false);
   }
+});
+
+test('la protección de origen solo exceptúa el POST de consentimiento, que valida su origen registrado', () => {
+  const makeRes = () => ({
+    statusCode: 200, body: null, headers: {},
+    set(values) { Object.assign(this.headers, values); return this; },
+    status(code) { this.statusCode = code; return this; },
+    json(value) { this.body = value; return this; },
+  });
+  let nextCalled = false;
+  const consentRes = makeRes();
+  securityHeaders({ method: 'POST', path: '/oauth/consent', headers: { origin: 'https://client.example' }, protocol: 'https', get: () => 'connector.example' }, consentRes, () => { nextCalled = true; });
+  assert.equal(nextCalled, true);
+  nextCalled = false;
+  const blockedRes = makeRes();
+  securityHeaders({ method: 'POST', path: '/oauth/token', headers: { origin: 'https://evil.example' }, protocol: 'https', get: () => 'connector.example' }, blockedRes, () => { nextCalled = true; });
+  assert.equal(blockedRes.statusCode, 403);
+  assert.equal(blockedRes.body.error, 'origen no permitido');
+  assert.equal(nextCalled, false);
+});
+
+test('consentimiento rechaza origen distinto, permite denegar y no reutiliza el nonce', async () => {
+  let options;
+  const workosClient = {
+    userManagement: {
+      getAuthorizationUrl(value) { options = value; return 'https://workos.example/authorize'; },
+      async authenticateWithCode() { return { user: { id: 'user_123', email: 'miko.bot.net@gmail.com', emailVerified: true } }; },
+    },
+  };
+  const service = createOAuthService({ config, workosClient, refreshTokenStore: { async create() {}, async rotate() { return { status: 'invalid' }; } });
+  const registration = response();
+  service.registerClient({ body: { redirect_uris: ['https://client.example/callback'], grant_types: ['authorization_code'] } }, registration);
+  const clientId = registration.body.client_id;
+  const verifier = 'q'.repeat(64);
+  const challenge = createHash('sha256').update(verifier).digest('base64url');
+  const begin = async () => {
+    const authorization = response();
+    service.authorize({ query: { client_id: clientId, redirect_uri: 'https://client.example/callback', response_type: 'code', resource: 'https://connector.example/mcp', code_challenge: challenge, code_challenge_method: 'S256' } }, authorization);
+    const callback = response();
+    await service.callback({ query: { state: options.state, code: 'workos-code' } }, callback);
+    return new URL(callback.location, config.appBaseUrl).searchParams.get('consent');
+  };
+
+  const approveId = await begin();
+  const wrongOrigin = response();
+  service.consent({ headers: { origin: 'https://evil.example' }, body: { consent: approveId, decision: 'approve' } }, wrongOrigin);
+  assert.equal(wrongOrigin.statusCode, 403);
+  const approved = response();
+  service.consent({ headers: { origin: 'https://client.example' }, body: { consent: approveId, decision: 'approve' } }, approved);
+  assert.equal(approved.statusCode, 302);
+  const replay = response();
+  service.consent({ headers: { origin: 'https://client.example' }, body: { consent: approveId, decision: 'approve' } }, replay);
+  assert.equal(replay.statusCode, 400);
+
+  const denyId = await begin();
+  const denied = response();
+  service.consent({ headers: { origin: 'https://client.example' }, body: { consent: denyId, decision: 'deny' } }, denied);
+  assert.equal(denied.statusCode, 302);
+  const deniedUrl = new URL(denied.location);
+  assert.equal(deniedUrl.searchParams.get('error'), 'access_denied');
+
+  const missingOriginId = await begin();
+  const missingOrigin = response();
+  service.consent({ headers: {}, body: { consent: missingOriginId, decision: 'approve' } }, missingOrigin);
+  assert.equal(missingOrigin.statusCode, 403);
 });
