@@ -4,7 +4,7 @@ import { ALLOWED_EMAIL, getWorkosRedirectUri } from '../config.js';
 
 const AUTH_CODE_TTL_MS = 2 * 60 * 1000;
 const STATE_TTL_MS = 10 * 60 * 1000;
-const ACCESS_TOKEN_TTL_SECONDS = 30 * 60;
+const ACCESS_TOKEN_TTL_SECONDS = 30 * 60;\nconst REFRESH_TOKEN_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 const ALLOWED_SCOPES = new Set(['godot:read', 'godot:write']);
 
 function b64url(value) {
@@ -40,7 +40,7 @@ export function validateRedirectUri(value) {
   }
 }
 
-export function createOAuthService({ config, workosClient } = {}) {
+export function createOAuthService({ config, workosClient, refreshTokenStore } = {}) {
   const workos = workosClient ?? new WorkOS({
     apiKey: config.workosApiKey,
     clientId: config.workosClientId,
@@ -111,7 +111,7 @@ export function createOAuthService({ config, workosClient } = {}) {
       client_name: String(body.client_name ?? 'MCP client').slice(0, 100),
       application_type: applicationType,
       redirect_uris: redirects,
-      grant_types: ['authorization_code'],
+      grant_types: ['authorization_code', 'refresh_token'],
       response_types: ['code'],
       token_endpoint_auth_method: 'none',
     });
@@ -296,11 +296,55 @@ export function createOAuthService({ config, workosClient } = {}) {
     }
   }
 
-  function token(req, res) {
-    cleanExpired(authorizationCodes);
+  function issueAccessToken(entry) {
+    const now = Math.floor(Date.now() / 1000);
+    return signAccessToken({
+      iss: config.appBaseUrl, sub: entry.subject, aud: entry.resource,
+      email: entry.email, email_verified: true, client_id: entry.clientId,
+      scope: entry.scopes, iat: now, exp: now + ACCESS_TOKEN_TTL_SECONDS,
+      jti: randomBytes(16).toString('hex'),
+    });
+  }
+
+  function hashRefreshToken(value) {
+    return createHash('sha256').update(value).digest('hex');
+  }
+
+  async function token(req, res) {
     const body = req.body ?? {};
+    if (body.grant_type === 'refresh_token') {
+      if (!refreshTokenStore) return sendOAuthError(res, 503, 'temporarily_unavailable', 'Almacenamiento persistente no disponible.');
+      const client = readClientId(body.client_id);
+      if (!client || typeof body.refresh_token !== 'string' || body.refresh_token.length < 40 || body.refresh_token.length > 256) {
+        return sendOAuthError(res, 400, 'invalid_grant', 'Refresh token o cliente no válido.');
+      }
+      const nextRefreshToken = randomBytes(48).toString('base64url');
+      let rotated;
+      try {
+        rotated = await refreshTokenStore.rotate({
+          tokenHash: hashRefreshToken(body.refresh_token),
+          nextTokenHash: hashRefreshToken(nextRefreshToken),
+          clientId: body.client_id,
+          expiresAt: new Date(Date.now() + REFRESH_TOKEN_TTL_MS),
+        });
+      } catch {
+        return sendOAuthError(res, 503, 'temporarily_unavailable', 'No se pudo renovar la sesión.');
+      }
+      if (rotated.status !== 'rotated') return sendOAuthError(res, 400, 'invalid_grant', 'Refresh token inválido, expirado, revocado o reutilizado.');
+      const entry = rotated.record;
+      if (body.resource && body.resource !== entry.resource) {
+        await refreshTokenStore.revoke(hashRefreshToken(nextRefreshToken), body.client_id).catch(() => {});
+        return sendOAuthError(res, 400, 'invalid_target', 'resource no coincide con el recurso autorizado.');
+      }
+      return res.set('Cache-Control', 'no-store').set('Pragma', 'no-cache').json({
+        access_token: issueAccessToken(entry), token_type: 'Bearer',
+        expires_in: ACCESS_TOKEN_TTL_SECONDS, refresh_token: nextRefreshToken,
+        scope: entry.scopes.join(' '),
+      });
+    }
+
     if (body.grant_type !== 'authorization_code') {
-      return sendOAuthError(res, 400, 'unsupported_grant_type', 'Solo se admite authorization_code.');
+      return sendOAuthError(res, 400, 'unsupported_grant_type', 'Solo se admiten authorization_code y refresh_token.');
     }
     const entry = authorizationCodes.get(body.code);
     if (!entry) return sendOAuthError(res, 400, 'invalid_grant', 'Código inválido, expirado o ya utilizado.');
@@ -308,34 +352,28 @@ export function createOAuthService({ config, workosClient } = {}) {
     if (!client || body.client_id !== entry.clientId || body.redirect_uri !== entry.redirectUri) {
       return sendOAuthError(res, 400, 'invalid_grant', 'Cliente o redirect_uri no coinciden.');
     }
-    if (body.resource && body.resource !== entry.resource) {
-      return sendOAuthError(res, 400, 'invalid_target', 'resource no coincide con el recurso autorizado.');
-    }
+    if (body.resource && body.resource !== entry.resource) return sendOAuthError(res, 400, 'invalid_target', 'resource no coincide con el recurso autorizado.');
     if (typeof body.code_verifier !== 'string' || !/^[A-Za-z0-9._~-]{43,128}$/.test(body.code_verifier)) {
       return sendOAuthError(res, 400, 'invalid_grant', 'code_verifier no válido.');
     }
     const calculated = createHash('sha256').update(body.code_verifier).digest('base64url');
-    if (!safeEqual(calculated, entry.codeChallenge)) {
-      return sendOAuthError(res, 400, 'invalid_grant', 'La comprobación PKCE ha fallado.');
+    if (!safeEqual(calculated, entry.codeChallenge)) return sendOAuthError(res, 400, 'invalid_grant', 'La comprobación PKCE ha fallado.');
+    if (!refreshTokenStore) return sendOAuthError(res, 503, 'temporarily_unavailable', 'Almacenamiento persistente no disponible.');
+    const refreshToken = randomBytes(48).toString('base64url');
+    try {
+      await refreshTokenStore.create({
+        tokenHash: hashRefreshToken(refreshToken), familyId: randomBytes(16).toString('hex'),
+        clientId: entry.clientId, subject: entry.subject, email: entry.email,
+        scopes: entry.scopes, resource: entry.resource,
+        expiresAt: new Date(Date.now() + REFRESH_TOKEN_TTL_MS),
+      });
+    } catch {
+      return sendOAuthError(res, 503, 'temporarily_unavailable', 'No se pudo crear la sesión persistente.');
     }
     authorizationCodes.delete(body.code);
-    const now = Math.floor(Date.now() / 1000);
-    const accessToken = signAccessToken({
-      iss: config.appBaseUrl,
-      sub: entry.subject,
-      aud: entry.resource,
-      email: entry.email,
-      email_verified: true,
-      client_id: entry.clientId,
-      scope: entry.scopes,
-      iat: now,
-      exp: now + ACCESS_TOKEN_TTL_SECONDS,
-      jti: randomBytes(16).toString('hex'),
-    });
-    res.set('Cache-Control', 'no-store').set('Pragma', 'no-cache').json({
-      access_token: accessToken,
-      token_type: 'Bearer',
-      expires_in: ACCESS_TOKEN_TTL_SECONDS,
+    return res.set('Cache-Control', 'no-store').set('Pragma', 'no-cache').json({
+      access_token: issueAccessToken(entry), token_type: 'Bearer',
+      expires_in: ACCESS_TOKEN_TTL_SECONDS, refresh_token: refreshToken,
       scope: entry.scopes.join(' '),
     });
   }
