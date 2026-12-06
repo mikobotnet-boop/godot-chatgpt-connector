@@ -23,24 +23,23 @@ function safeEnumArray(value, allowed) {
   return value.slice(0, 10).map(item => safeEnum(item, allowed) ?? 'invalid');
 }
 
+function summarizeBody(body) {
+  const data = body && typeof body === 'object' ? body : {};
+  const redirectUris = Array.isArray(data.redirect_uris) ? data.redirect_uris : [];
+  return {
+    bodyFields: Object.keys(data).slice(0, 30).sort(),
+    redirectUriCount: redirectUris.length,
+    redirectUris: redirectUris.slice(0, 5).map(summarizeRedirectUri),
+    clientNameLength: typeof data.client_name === 'string' ? data.client_name.length : null,
+    applicationType: safeEnum(data.application_type, ['web', 'native']),
+    tokenEndpointAuthMethod: safeEnum(data.token_endpoint_auth_method, ['none']),
+    grantTypes: safeEnumArray(data.grant_types, ['authorization_code']),
+    responseTypes: safeEnumArray(data.response_types, ['code']),
+  };
+}
+
 export function createDcrDiagnostics({ logger = console.info } = {}) {
   return function dcrDiagnostics(req, res, next) {
-    const body = req.body && typeof req.body === 'object' ? req.body : {};
-    const redirectUris = Array.isArray(body.redirect_uris) ? body.redirect_uris : [];
-    const event = {
-      event: 'oauth.dcr',
-      method: req.method,
-      path: '/oauth/register',
-      bodyFields: Object.keys(body).slice(0, 30).sort(),
-      redirectUriCount: redirectUris.length,
-      redirectUris: redirectUris.slice(0, 5).map(summarizeRedirectUri),
-      clientNameLength: typeof body.client_name === 'string' ? body.client_name.length : null,
-      applicationType: safeEnum(body.application_type, ['web', 'native']),
-      tokenEndpointAuthMethod: safeEnum(body.token_endpoint_auth_method, ['none']),
-      grantTypes: safeEnumArray(body.grant_types, ['authorization_code']),
-      responseTypes: safeEnumArray(body.response_types, ['code']),
-    };
-
     let oauthError = null;
     const originalJson = res.json;
     res.json = function diagnosticJson(payload) {
@@ -53,7 +52,7 @@ export function createDcrDiagnostics({ logger = console.info } = {}) {
               : null,
           };
         } else {
-          event.result = 'registered';
+          req.dcrRegistrationResult = 'registered';
         }
       }
       return originalJson.call(this, payload);
@@ -61,8 +60,12 @@ export function createDcrDiagnostics({ logger = console.info } = {}) {
 
     res.on('finish', () => {
       logger(JSON.stringify({
-        ...event,
+        event: 'oauth.dcr',
+        method: req.method,
+        path: '/oauth/register',
+        ...summarizeBody(req.body),
         status: res.statusCode,
+        ...(req.dcrRegistrationResult ? { result: req.dcrRegistrationResult } : {}),
         ...(oauthError ? { oauthError } : {}),
       }));
     });
