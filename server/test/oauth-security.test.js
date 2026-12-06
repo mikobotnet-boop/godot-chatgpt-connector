@@ -222,6 +222,10 @@ test('consentimiento exige el origen del servidor, permite aprobar/denegar y no 
   };
 
   const approveId = await begin();
+  // El origen del redirect_uri del cliente no es el origen del formulario servido por Render.
+  const clientOrigin = response();
+  service.consent({ headers: { origin: 'https://client.example' }, body: { consent: approveId, decision: 'approve' } }, clientOrigin);
+  assert.equal(clientOrigin.statusCode, 403);
   const wrongOrigin = response();
   service.consent({ headers: { origin: 'https://evil.example' }, body: { consent: approveId, decision: 'approve' } }, wrongOrigin);
   assert.equal(wrongOrigin.statusCode, 403);
