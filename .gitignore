@@ -1,0 +1,20 @@
+# Secretos
+.env
+*.pem
+*.key
+
+# Node
+server/node_modules/
+server/dist/
+server/coverage/
+*.log
+
+# Godot
+.godot/
+*.import
+export_presets.cfg
+*.translation
+
+# Sistema
+.DS_Store
+Thumbs.db

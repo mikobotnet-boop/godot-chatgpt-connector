@@ -1,0 +1,8 @@
+{
+  "project_get_info": { "access": "read" },
+  "scene_get_tree":   { "access": "read" },
+  "script_read":      { "access": "read" },
+  "scene_create":     { "access": "write", "requires_approval": true },
+  "script_write":     { "access": "write", "requires_approval": true },
+  "github_create_pr": { "access": "write", "requires_approval": true }
+}
