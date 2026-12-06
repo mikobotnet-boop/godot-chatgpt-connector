@@ -104,7 +104,7 @@ test('el flujo OAuth exige registro, PKCE, autenticación WorkOS y consentimient
   assert.match(consentPage.body, /miko\.bot\.net@gmail\.com/);
 
   const consent = response();
-  service.consent({ headers: { origin: 'https://client.example' }, body: { consent: consentId, decision: 'approve' } }, consent);
+  service.consent({ headers: { origin: 'https://connector.example' }, body: { consent: consentId, decision: 'approve' } }, consent);
   assert.equal(consent.statusCode, 302);
   const code = new URL(consent.location).searchParams.get('code');
 
@@ -180,7 +180,7 @@ test('rechaza cuentas distintas y correos no verificados antes del consentimient
   }
 });
 
-test('la protección de origen solo exceptúa el POST de consentimiento, que valida su origen registrado', () => {
+test('la protección de origen solo exceptúa el POST de consentimiento, que valida APP_BASE_URL', () => {
   const makeRes = () => ({
     statusCode: 200, body: null, headers: {},
     set(values) { Object.assign(this.headers, values); return this; },
@@ -189,7 +189,7 @@ test('la protección de origen solo exceptúa el POST de consentimiento, que val
   });
   let nextCalled = false;
   const consentRes = makeRes();
-  securityHeaders({ method: 'POST', path: '/oauth/consent', headers: { origin: 'https://client.example' }, protocol: 'https', get: () => 'connector.example' }, consentRes, () => { nextCalled = true; });
+  securityHeaders({ method: 'POST', path: '/oauth/consent', headers: { origin: 'https://connector.example' }, protocol: 'https', get: () => 'connector.example' }, consentRes, () => { nextCalled = true; });
   assert.equal(nextCalled, true);
   nextCalled = false;
   const blockedRes = makeRes();
@@ -199,7 +199,7 @@ test('la protección de origen solo exceptúa el POST de consentimiento, que val
   assert.equal(nextCalled, false);
 });
 
-test('consentimiento rechaza origen distinto, permite denegar y no reutiliza el nonce', async () => {
+test('consentimiento exige el origen del servidor, permite aprobar/denegar y no reutiliza el nonce', async () => {
   let options;
   const workosClient = {
     userManagement: {
@@ -222,19 +222,23 @@ test('consentimiento rechaza origen distinto, permite denegar y no reutiliza el 
   };
 
   const approveId = await begin();
+  // El origen del redirect_uri del cliente no es el origen del formulario servido por Render.
+  const clientOrigin = response();
+  service.consent({ headers: { origin: 'https://client.example' }, body: { consent: approveId, decision: 'approve' } }, clientOrigin);
+  assert.equal(clientOrigin.statusCode, 403);
   const wrongOrigin = response();
   service.consent({ headers: { origin: 'https://evil.example' }, body: { consent: approveId, decision: 'approve' } }, wrongOrigin);
   assert.equal(wrongOrigin.statusCode, 403);
   const approved = response();
-  service.consent({ headers: { origin: 'https://client.example' }, body: { consent: approveId, decision: 'approve' } }, approved);
+  service.consent({ headers: { origin: 'https://connector.example' }, body: { consent: approveId, decision: 'approve' } }, approved);
   assert.equal(approved.statusCode, 302);
   const replay = response();
-  service.consent({ headers: { origin: 'https://client.example' }, body: { consent: approveId, decision: 'approve' } }, replay);
+  service.consent({ headers: { origin: 'https://connector.example' }, body: { consent: approveId, decision: 'approve' } }, replay);
   assert.equal(replay.statusCode, 400);
 
   const denyId = await begin();
   const denied = response();
-  service.consent({ headers: { origin: 'https://client.example' }, body: { consent: denyId, decision: 'deny' } }, denied);
+  service.consent({ headers: { origin: 'https://connector.example' }, body: { consent: denyId, decision: 'deny' } }, denied);
   assert.equal(denied.statusCode, 302);
   const deniedUrl = new URL(denied.location);
   assert.equal(deniedUrl.searchParams.get('error'), 'access_denied');
