@@ -12,9 +12,9 @@
     "@modelcontextprotocol/server": "2.4.0",
     "@workos-inc/node": "12.4.2",
     "dotenv": "16.4.5",
-    "express": "4.22.2",
+    "express": "4.22.3",
     "ws": "8.23.0",
-    "zod": "4.3.6"
+    "zod": "4.6.7"
   },
   "engines": {
     "node": ">=22.11.0"
