@@ -171,6 +171,7 @@ export function createOAuthService({ config, workosClient } = {}) {
       pendingAuthorizations.delete(state);
       return res.status(400).send('WorkOS no devolvió un código de autorización.');
     }
+    pendingAuthorizations.delete(state);
     try {
       const result = await workos.userManagement.authenticateWithCode({
         code,
