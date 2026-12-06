@@ -29,7 +29,7 @@ function cleanExpired(map, now = Date.now()) {
 }
 
 export function validateRedirectUri(value) {
-  if (typeof value !== 'string' || value.length > 2048) return false;
+  if (typeof value !== 'string' || value.length > 2048 || value.includes('\\') || /[\u0000-\u001f]/.test(value)) return false;
   try {
     const url = new URL(value);
     if (url.username || url.password || url.hash) return false;
@@ -54,6 +54,7 @@ export function createOAuthService({ config, workosClient } = {}) {
       v: 1,
       redirect_uris: metadata.redirect_uris,
       client_name: String(metadata.client_name ?? 'MCP client').slice(0, 100),
+      application_type: metadata.application_type,
       iat: Math.floor(Date.now() / 1000),
     }));
     return `${payload}.${hmac(payload, config.oauthSigningSecret)}`;
@@ -67,6 +68,7 @@ export function createOAuthService({ config, workosClient } = {}) {
       const data = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8'));
       if (data.v !== 1 || !Array.isArray(data.redirect_uris) || !data.redirect_uris.length) return null;
       if (!data.redirect_uris.every(validateRedirectUri)) return null;
+      if (data.application_type !== 'web' && data.application_type !== 'native') return null;
       return data;
     } catch {
       return null;
@@ -96,11 +98,16 @@ export function createOAuthService({ config, workosClient } = {}) {
     if (body.response_types && (!Array.isArray(body.response_types) || body.response_types.some(x => x !== 'code'))) {
       return sendOAuthError(res, 400, 'invalid_client_metadata', 'Solo se admite response_type=code.');
     }
-    const clientId = createClientId({ redirect_uris: redirects, client_name: body.client_name });
+    const applicationType = body.application_type ?? (redirects.every(uri => ['localhost', '127.0.0.1', '[::1]'].includes(new URL(uri).hostname)) ? 'native' : 'web');
+    if (!['web', 'native'].includes(applicationType)) {
+      return sendOAuthError(res, 400, 'invalid_client_metadata', 'application_type debe ser web o native.');
+    }
+    const clientId = createClientId({ redirect_uris: redirects, client_name: body.client_name, application_type: applicationType });
     res.set('Cache-Control', 'no-store').status(201).json({
       client_id: clientId,
       client_id_issued_at: Math.floor(Date.now() / 1000),
       client_name: String(body.client_name ?? 'MCP client').slice(0, 100),
+      application_type: applicationType,
       redirect_uris: redirects,
       grant_types: ['authorization_code'],
       response_types: ['code'],
@@ -133,6 +140,7 @@ export function createOAuthService({ config, workosClient } = {}) {
       return sendOAuthError(res, 400, 'invalid_scope', 'Scopes no admitidos.');
     }
     if (pendingAuthorizations.size > 5000) cleanExpired(pendingAuthorizations);
+    if (pendingAuthorizations.size > 10000) return sendOAuthError(res, 503, 'temporarily_unavailable', 'Demasiadas autorizaciones pendientes.');
     cleanExpired(pendingConsents);
     const upstreamState = randomBytes(32).toString('base64url');
     const codeVerifier = randomBytes(32).toString('base64url');
@@ -188,6 +196,7 @@ export function createOAuthService({ config, workosClient } = {}) {
         return res.redirect(302, target.toString());
       }
       cleanExpired(pendingConsents);
+      if (pendingConsents.size > 5000) return res.status(503).send('Demasiadas autorizaciones pendientes.');
       const consentId = randomBytes(32).toString('base64url');
       pendingConsents.set(consentId, {
         ...pending,
@@ -230,6 +239,7 @@ export function createOAuthService({ config, workosClient } = {}) {
       return res.set('Cache-Control', 'no-store').redirect(302, target.toString());
     }
     cleanExpired(authorizationCodes);
+    if (authorizationCodes.size > 10000) return res.status(503).send('Demasiados códigos de autorización pendientes.');
     const localCode = randomBytes(32).toString('base64url');
     authorizationCodes.set(localCode, {
       expiresAt: Date.now() + AUTH_CODE_TTL_MS,
