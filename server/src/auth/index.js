@@ -111,7 +111,7 @@ export function createOAuthService({ config, workosClient, refreshTokenStore } =
       client_name: String(body.client_name ?? 'MCP client').slice(0, 100),
       application_type: applicationType,
       redirect_uris: redirects,
-      grant_types: ['authorization_code', 'refresh_token'],
+      grant_types: body.grant_types ?? ['authorization_code', 'refresh_token'],
       response_types: ['code'],
       token_endpoint_auth_method: 'none',
     });
