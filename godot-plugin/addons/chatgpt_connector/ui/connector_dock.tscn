@@ -3,11 +3,45 @@
 [ext_resource type="Script" path="res://addons/chatgpt_connector/ui/connector_dock.gd" id="1"]
 
 [node name="ConnectorDock" type="VBoxContainer"]
+custom_minimum_size = Vector2(260, 0)
 script = ExtResource("1")
 
 [node name="StatusLabel" type="Label" parent="."]
 layout_mode = 2
 text = "Desconectado"
+
+[node name="ConnectionBox" type="VBoxContainer" parent="."]
+layout_mode = 2
+
+[node name="ServerLabel" type="Label" parent="ConnectionBox"]
+layout_mode = 2
+text = "Servidor relay (WSS)"
+
+[node name="ServerUrl" type="LineEdit" parent="ConnectionBox"]
+layout_mode = 2
+text = "wss://godot-chatgpt-connector.onrender.com/relay"
+placeholder_text = "wss://servidor/relay"
+clear_button_enabled = true
+
+[node name="TokenLabel" type="Label" parent="ConnectionBox"]
+layout_mode = 2
+text = "RELAY_TOKEN"
+
+[node name="TokenInput" type="LineEdit" parent="ConnectionBox"]
+layout_mode = 2
+placeholder_text = "Pega aquí el token de Render"
+secret = true
+secret_character = "•"
+clear_button_enabled = true
+
+[node name="ConnectButton" type="Button" parent="ConnectionBox"]
+layout_mode = 2
+text = "Conectar"
+
+[node name="DisconnectButton" type="Button" parent="ConnectionBox"]
+layout_mode = 2
+text = "Desconectar"
+disabled = true
 
 [node name="ApprovalBox" type="VBoxContainer" parent="."]
 visible = false
