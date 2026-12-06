@@ -238,9 +238,11 @@ export function createOAuthService({ config, workosClient, refreshTokenStore } =
     const entry = typeof id === 'string' ? pendingConsents.get(id) : null;
     if (!entry || entry.expiresAt <= Date.now()) return res.status(400).send('La solicitud de autorización expiró.');
     const requestOrigin = req.headers?.origin;
-    let registeredOrigin;
-    try { registeredOrigin = new URL(entry.redirectUri).origin; } catch { return res.status(400).send('La dirección de retorno no es válida.'); }
-    if (typeof requestOrigin !== 'string' || requestOrigin === 'null' || requestOrigin !== registeredOrigin) {
+    let serverOrigin;
+    try { serverOrigin = new URL(config.appBaseUrl).origin; } catch { return res.status(500).send('El origen del servidor no está configurado correctamente.'); }
+    // El formulario se sirve desde este servidor: validar Origin contra APP_BASE_URL,
+    // no contra redirect_uri, que pertenece al cliente MCP y solo se usa al devolver el código.
+    if (typeof requestOrigin !== 'string' || requestOrigin === 'null' || requestOrigin !== serverOrigin) {
       return res.status(403).send('Origen no autorizado para este consentimiento.');
     }
     // No consumir el nonce hasta validar el origen; después sigue siendo de un solo uso.
