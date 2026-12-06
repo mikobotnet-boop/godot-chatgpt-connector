@@ -65,7 +65,7 @@ app.get('/health', (_req, res) => res.json({ ok: true }));
 
 const rateLimit = createRateLimiter(config.rateLimit);
 const dcrDiagnostics = createDcrDiagnostics();
-app.post('/oauth/register', express.json({ limit: '16kb', type: 'application/json' }), dcrDiagnostics, rateLimit, oauth.registerClient);
+app.post('/oauth/register', dcrDiagnostics, express.json({ limit: '16kb', type: 'application/json' }), rateLimit, oauth.registerClient);
 app.get('/oauth/authorize', rateLimit, oauth.authorize);
 app.get('/oauth/callback', rateLimit, oauth.callback);
 app.get('/oauth/consent', rateLimit, oauth.consentPage);
