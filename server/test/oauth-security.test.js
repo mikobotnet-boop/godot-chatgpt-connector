@@ -207,7 +207,7 @@ test('consentimiento rechaza origen distinto, permite denegar y no reutiliza el 
       async authenticateWithCode() { return { user: { id: 'user_123', email: 'miko.bot.net@gmail.com', emailVerified: true } }; },
     },
   };
-  const service = createOAuthService({ config, workosClient, refreshTokenStore: { async create() {}, async rotate() { return { status: 'invalid' }; } });
+  const service = createOAuthService({ config, workosClient, refreshTokenStore: { async create() {}, async rotate() { return { status: 'invalid' }; } } });
   const registration = response();
   service.registerClient({ body: { redirect_uris: ['https://client.example/callback'], grant_types: ['authorization_code'] } }, registration);
   const clientId = registration.body.client_id;
