@@ -20,8 +20,8 @@ test('registra metadatos DCR sin guardar redirect URI completa ni client_id', ()
     body: {
       client_name: 'Claude connector',
       redirect_uris: ['https://claude.example/oauth/callback?private=value'],
-      token_endpoint_auth_method: 'none',
-      grant_types: ['authorization_code'],
+      token_endpoint_auth_method: 'secret-value-must-not-log',
+      grant_types: ['authorization_code', 'grant-secret-must-not-log'],
       response_types: ['code'],
       client_secret: 'must-not-be-logged',
     },
@@ -40,10 +40,14 @@ test('registra metadatos DCR sin guardar redirect URI completa ni client_id', ()
   assert.equal(log.result, 'registered');
   assert.equal(log.redirectUris[0].protocol, 'https:');
   assert.equal(log.redirectUris[0].hostname, 'claude.example');
+  assert.equal(log.tokenEndpointAuthMethod, 'unsupported');
+  assert.deepEqual(log.grantTypes, ['authorization_code', 'unsupported']);
   assert.equal(JSON.stringify(log).includes('/oauth/callback'), false);
   assert.equal(JSON.stringify(log).includes('private=value'), false);
   assert.equal(JSON.stringify(log).includes('secret-client-id'), false);
   assert.equal(JSON.stringify(log).includes('must-not-be-logged'), false);
+  assert.equal(JSON.stringify(log).includes('secret-value-must-not-log'), false);
+  assert.equal(JSON.stringify(log).includes('grant-secret-must-not-log'), false);
 });
 
 test('registra código y descripción de rechazo DCR sin incluir secretos', () => {
