@@ -4,7 +4,8 @@ import { ALLOWED_EMAIL, getWorkosRedirectUri } from '../config.js';
 
 const AUTH_CODE_TTL_MS = 2 * 60 * 1000;
 const STATE_TTL_MS = 10 * 60 * 1000;
-const ACCESS_TOKEN_TTL_SECONDS = 30 * 60;\nconst REFRESH_TOKEN_TTL_MS = 30 * 24 * 60 * 60 * 1000;
+const ACCESS_TOKEN_TTL_SECONDS = 30 * 60;
+const REFRESH_TOKEN_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 const ALLOWED_SCOPES = new Set(['godot:read', 'godot:write']);
 
 function b64url(value) {
@@ -94,8 +95,8 @@ export function createOAuthService({ config, workosClient, refreshTokenStore } =
     if (body.token_endpoint_auth_method && body.token_endpoint_auth_method !== 'none') {
       return sendOAuthError(res, 400, 'invalid_client_metadata', 'Solo se admiten clientes públicos con PKCE y sin secreto.');
     }
-    if (body.grant_types && (!Array.isArray(body.grant_types) || body.grant_types.some(x => x !== 'authorization_code'))) {
-      return sendOAuthError(res, 400, 'invalid_client_metadata', 'Solo se admite authorization_code.');
+    if (body.grant_types && (!Array.isArray(body.grant_types) || !body.grant_types.length || body.grant_types.some(x => !['authorization_code', 'refresh_token'].includes(x)) || !body.grant_types.includes('authorization_code') || new Set(body.grant_types).size !== body.grant_types.length)) {
+      return sendOAuthError(res, 400, 'invalid_client_metadata', 'Se admiten authorization_code y refresh_token.');
     }
     if (body.response_types && (!Array.isArray(body.response_types) || body.response_types.some(x => x !== 'code'))) {
       return sendOAuthError(res, 400, 'invalid_client_metadata', 'Solo se admite response_type=code.');
@@ -359,6 +360,7 @@ export function createOAuthService({ config, workosClient, refreshTokenStore } =
     const calculated = createHash('sha256').update(body.code_verifier).digest('base64url');
     if (!safeEqual(calculated, entry.codeChallenge)) return sendOAuthError(res, 400, 'invalid_grant', 'La comprobación PKCE ha fallado.');
     if (!refreshTokenStore) return sendOAuthError(res, 503, 'temporarily_unavailable', 'Almacenamiento persistente no disponible.');
+    authorizationCodes.delete(body.code);
     const refreshToken = randomBytes(48).toString('base64url');
     try {
       await refreshTokenStore.create({
@@ -370,7 +372,6 @@ export function createOAuthService({ config, workosClient, refreshTokenStore } =
     } catch {
       return sendOAuthError(res, 503, 'temporarily_unavailable', 'No se pudo crear la sesión persistente.');
     }
-    authorizationCodes.delete(body.code);
     return res.set('Cache-Control', 'no-store').set('Pragma', 'no-cache').json({
       access_token: issueAccessToken(entry), token_type: 'Bearer',
       expires_in: ACCESS_TOKEN_TTL_SECONDS, refresh_token: refreshToken,
